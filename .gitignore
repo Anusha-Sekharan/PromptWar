@@ -9,12 +9,14 @@ build/
 .ruff_cache/
 .mypy_cache/
 
-# Environments and secrets
+# Environments, runtime state, and secrets
 .env
 .env.local
 .venv/
 venv/
 env/
+.medchain_state*
+*.db
 
 # IDE and OS
 .vscode/

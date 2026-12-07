@@ -44,7 +44,10 @@ class SupplyChainConfig:
             raise ValueError("ewma_alpha must be in (0.0, 1.0].")
         if not (0.0 <= self.trend_weight <= 1.0):
             raise ValueError("trend_weight must be in [0.0, 1.0].")
-        if self.critical_stockout_days <= 0 or self.high_stockout_days < self.critical_stockout_days:
+        if (
+            self.critical_stockout_days <= 0
+            or self.high_stockout_days < self.critical_stockout_days
+        ):
             raise ValueError("Stockout thresholds must be positive and non-decreasing.")
         if self.moderate_stockout_days < self.high_stockout_days:
             raise ValueError("moderate_stockout_days must be >= high_stockout_days.")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from medchain.config import SupplyChainConfig
@@ -12,6 +12,7 @@ from medchain.domain import (
     Facility,
     MedicineSpec,
     ProcurementRecommendation,
+    ProposalStatus,
     RiskSeverity,
     StockoutPrediction,
     SupplyScenario,
@@ -46,7 +47,9 @@ class SupplyIntelligenceReport:
             "stockout_predictions": [p.to_dict() for p in self.stockout_predictions],
             "expiry_risks": [r.to_dict() for r in self.expiry_risks],
             "transfer_proposals": [t.to_dict() for t in self.transfer_proposals],
-            "procurement_recommendations": [p.to_dict() for p in self.procurement_recommendations],
+            "procurement_recommendations": [
+                p.to_dict() for p in self.procurement_recommendations
+            ],
             "decision_insights": [d.to_dict() for d in self.decision_insights],
         }
 
@@ -55,18 +58,10 @@ def analyze_supply_network(
     scenario: SupplyScenario,
     config: SupplyChainConfig | None = None,
     *,
+    proposal_statuses: dict[str, ProposalStatus] | None = None,
     include_llm_briefing: bool = False,
 ) -> SupplyIntelligenceReport:
-    """Run all five MedChain AI intelligence modules over a SupplyScenario.
-
-    Args:
-        scenario: Complete digital inventory, facility, catalog, and demand snapshot.
-        config: Optional SupplyChainConfig overrides.
-        include_llm_briefing: If True and GEMINI_API_KEY is set, enrich executive briefing.
-
-    Returns:
-        SupplyIntelligenceReport containing structured outputs and summary KPIs.
-    """
+    """Run all five MedChain AI intelligence modules over a SupplyScenario."""
     cfg = config or SupplyChainConfig()
     facilities_map: dict[str, Facility] = {f.facility_id: f for f in scenario.facilities}
     medicines_map: dict[str, MedicineSpec] = {m.medicine_id: m for m in scenario.medicines}
@@ -100,7 +95,13 @@ def analyze_supply_network(
         cfg,
     )
 
-    # 4. Intelligent Procurement Planning
+    if proposal_statuses:
+        transfers = [
+            replace(t, status=proposal_statuses.get(t.proposal_id, t.status))
+            for t in transfers
+        ]
+
+    # 4. Intelligent Procurement Planning (credits authorized transfers cleanly)
     procurements = generate_procurement_plan(
         medicines_map,
         pred_map,
@@ -122,15 +123,16 @@ def analyze_supply_network(
     high_count = sum(1 for p in stockouts if p.severity == RiskSeverity.HIGH)
     total_waste_units = sum(r.projected_waste_units for r in expiry_risks)
     total_waste_value = sum(r.estimated_waste_value_usd for r in expiry_risks)
-    total_saved_units = sum(t.units_saved_from_expiry for t in transfers)
-    total_saved_value = sum(t.estimated_value_saved_usd for t in transfers)
-    total_transfer_units = sum(t.quantity for t in transfers)
+
+    active_transfers = [t for t in transfers if t.status != ProposalStatus.REJECTED]
+    total_saved_units = sum(t.units_saved_from_expiry for t in active_transfers)
+    total_saved_value = sum(t.estimated_value_saved_usd for t in active_transfers)
+    total_transfer_units = sum(t.quantity for t in active_transfers)
     total_procurement_cost = sum(p.estimated_cost_usd for p in procurements)
 
-    # Count how many critical/high stockouts receive a mitigating inbound transfer.
     mitigated_pairs = {
         (t.target_facility_id, t.medicine_id)
-        for t in transfers
+        for t in active_transfers
         if t.target_days_of_supply_after_transfer is not None
         and t.target_days_of_supply_after_transfer > cfg.critical_stockout_days
     }
@@ -151,7 +153,7 @@ def analyze_supply_network(
         "expiry_alert_count": len(expiry_risks),
         "projected_waste_units_before_transfer": total_waste_units,
         "projected_waste_value_before_transfer_usd": round(total_waste_value, 2),
-        "transfer_proposal_count": len(transfers),
+        "transfer_proposal_count": len(active_transfers),
         "total_transfer_units": total_transfer_units,
         "total_units_saved_from_expiry": total_saved_units,
         "total_value_saved_usd": round(total_saved_value, 2),
@@ -165,7 +167,7 @@ def analyze_supply_network(
         if include_llm_briefing
         else (
             f"Network Summary: {critical_count} critical and {high_count} high stockout risks; "
-            f"{len(transfers)} transfer proposals moving {total_transfer_units} units "
+            f"{len(active_transfers)} transfer proposals moving {total_transfer_units} units "
             f"({total_saved_units} rescued from expiry, ${total_saved_value:.2f} saved); "
             f"{len(procurements)} procurement orders (${total_procurement_cost:.2f})."
         )

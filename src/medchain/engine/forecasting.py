@@ -2,7 +2,8 @@
 
 Combines Exponentially Weighted Moving Average (EWMA) smoothing with an Ordinary
 Least Squares (OLS) linear trend estimator to forecast daily medicine demand,
-estimate days until stockout with confidence bounds, and classify risk severity.
+estimate days until stockout with two-sided 95% confidence bounds, and classify
+risk severity.
 """
 
 from __future__ import annotations
@@ -17,6 +18,9 @@ from medchain.domain import (
     RiskSeverity,
     StockoutPrediction,
 )
+
+# Two-sided 95% normal quantile for confidence bounds on predicted burn rate.
+Z_SCORE_95_TWO_SIDED = 1.96
 
 
 def compute_ewma_and_trend(
@@ -45,7 +49,6 @@ def compute_ewma_and_trend(
     if n < 2:
         return max(0.0, ewma), 0.0, 0.0
 
-    # Ordinary Least Squares slope over x = 0, 1, ..., n-1.
     mean_x = (n - 1) / 2.0
     mean_y = sum(series) / n
     numerator = 0.0
@@ -90,22 +93,16 @@ def predict_stockouts(
     reference_date: date,
     config: SupplyChainConfig,
 ) -> list[StockoutPrediction]:
-    """Generate stockout predictions for every observed facility-medicine pair.
-
-    Args:
-        batches: All inventory batches across the network.
-        consumption_records: Historical daily usage records.
-        reference_date: Current evaluation date.
-        config: Validated supply-chain parameters.
-
-    Returns:
-        List of StockoutPrediction sorted by urgency (lowest days_until_stockout first).
-    """
+    """Generate stockout predictions for every observed facility-medicine pair."""
     usable_by_key: dict[tuple[str, str], int] = {}
     expired_by_key: dict[tuple[str, str], int] = {}
     all_keys: set[tuple[str, str]] = set()
+    seen_batch_ids: set[str] = set()
 
     for batch in batches:
+        if batch.batch_id in seen_batch_ids:
+            raise ValueError(f"Duplicate batch_id detected: '{batch.batch_id}'.")
+        seen_batch_ids.add(batch.batch_id)
         key = (batch.facility_id, batch.medicine_id)
         all_keys.add(key)
         if batch.expiry_date > reference_date:
@@ -116,6 +113,11 @@ def predict_stockouts(
     usage_by_key: dict[tuple[str, str], tuple[float, ...]] = {}
     for record in consumption_records:
         key = (record.facility_id, record.medicine_id)
+        if key in usage_by_key:
+            raise ValueError(
+                f"Duplicate consumption record for facility '{record.facility_id}' "
+                f"and medicine '{record.medicine_id}'."
+            )
         all_keys.add(key)
         usage_by_key[key] = record.daily_usage
 
@@ -138,12 +140,11 @@ def predict_stockouts(
 
         if predicted_demand > 1e-9:
             days_until_stockout = usable / predicted_demand
-            projected_date = reference_date + timedelta(days=int(math.floor(days_until_stockout)))
-            high_demand = predicted_demand + 1.645 * (scaled_std / math.sqrt(max(1, len(series))))
-            low_demand = max(
-                0.05 * predicted_demand,
-                predicted_demand - 1.645 * (scaled_std / math.sqrt(max(1, len(series)))),
-            )
+            offset_days = int(math.floor(days_until_stockout))
+            projected_date = reference_date + timedelta(days=offset_days)
+            margin = Z_SCORE_95_TWO_SIDED * (scaled_std / math.sqrt(max(1, len(series))))
+            high_demand = predicted_demand + margin
+            low_demand = max(0.05 * predicted_demand, predicted_demand - margin)
             confidence_interval = (usable / high_demand, usable / low_demand)
 
         severity = classify_stockout_severity(

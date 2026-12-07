@@ -22,7 +22,9 @@ class RedistributionTests(unittest.TestCase):
         ref = date(2026, 12, 7)
         facs = (
             Facility("DONOR", "Donor Hub", "Hub", "West", 12.97, 77.59, has_cold_chain=True),
-            Facility("NO-COLD", "Clinic No Cold", "Clinic", "East", 12.98, 77.60, has_cold_chain=False),
+            Facility(
+                "NO-COLD", "Clinic No Cold", "Clinic", "East", 12.98, 77.60, has_cold_chain=False
+            ),
         )
         meds = (
             MedicineSpec(
@@ -41,7 +43,9 @@ class RedistributionTests(unittest.TestCase):
             ConsumptionRecord("DONOR", "INS", (1.0,) * 7),
             ConsumptionRecord("NO-COLD", "INS", (2.0,) * 7),
         )
-        scenario = SupplyScenario("cold_test", "Cold Test", "Desc", ref, facs, meds, batches, records)
+        scenario = SupplyScenario(
+            "cold_test", "Cold Test", "Desc", ref, facs, meds, batches, records
+        )
         report = analyze_supply_network(scenario)
         self.assertEqual(len(report.transfer_proposals), 0)
 
@@ -49,7 +53,8 @@ class RedistributionTests(unittest.TestCase):
         ref = date(2026, 12, 7)
         facs = (
             Facility("DONOR", "Donor", "Hub", "W", 12.97, 77.59, has_cold_chain=True),
-            Facility("FAR", "Far Clinic", "Clinic", "N", 16.00, 77.59, has_cold_chain=True),  # > 330 km
+            # > 330 km away
+            Facility("FAR", "Far Clinic", "Clinic", "N", 16.00, 77.59, has_cold_chain=True),
             Facility("NEAR", "Near Clinic", "Clinic", "S", 12.99, 77.61, has_cold_chain=True),
         )
         meds = (MedicineSpec("MED-A", "Med A", "General", unit_cost_usd=10.0),)
@@ -66,8 +71,11 @@ class RedistributionTests(unittest.TestCase):
             ConsumptionRecord("FAR", "MED-A", (2.0,) * 7),
             ConsumptionRecord("NEAR", "MED-A", (2.0,) * 7),
         )
-        scenario = SupplyScenario("dist_test", "Dist Test", "Desc", ref, facs, meds, batches, records)
-        report = analyze_supply_network(scenario, SupplyChainConfig(max_transfer_distance_km=100.0))
+        scenario = SupplyScenario(
+            "dist_test", "Dist Test", "Desc", ref, facs, meds, batches, records
+        )
+        cfg = SupplyChainConfig(max_transfer_distance_km=100.0)
+        report = analyze_supply_network(scenario, cfg)
 
         # Far clinic is >100km away, and B-SHORT expires too soon to transfer.
         self.assertEqual(len(report.transfer_proposals), 1)

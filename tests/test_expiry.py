@@ -28,7 +28,10 @@ class ExpiryTests(unittest.TestCase):
         )
         records = (ConsumptionRecord("FAC-B", "MED-X", (2.0,) * 10),)
         cfg = SupplyChainConfig()
-        preds = {(p.facility_id, p.medicine_id): p for p in predict_stockouts(batches, records, ref, cfg)}
+        preds = {
+            (p.facility_id, p.medicine_id): p
+            for p in predict_stockouts(batches, records, ref, cfg)
+        }
 
         risks = analyze_expiry_risks(batches, meds, preds, ref, cfg)
         early = [r for r in risks if r.batch_id == "B-EARLY"]

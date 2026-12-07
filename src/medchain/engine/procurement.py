@@ -1,8 +1,12 @@
 """Intelligent Procurement Planning engine.
 
-Computes net-of-transfer reorder points (ROP) and order-up-to quantities using
-forecasted demand, demand variability, supplier replenishment lead times, and
-planned inter-facility redistributions.
+Computes Reorder Points (ROP) and order-up-to quantities using forecasted demand,
+demand variability (one-sided 95% service level, z = 1.645), supplier lead times,
+and authorized inter-facility redistributions.
+
+Only APPROVED and EXECUTED transfers reduce immediate purchase order quantities;
+PENDING proposals are surfaced as contingent offsets until authorized so an
+unapproved transfer never silently masks a clinical shortage.
 """
 
 from __future__ import annotations
@@ -20,7 +24,8 @@ from medchain.domain import (
     TransferProposal,
 )
 
-SERVICE_LEVEL_Z_95 = 1.645
+# One-sided 95% cycle service level normal quantile.
+SERVICE_LEVEL_Z_95_ONE_SIDED = 1.645
 
 
 def generate_procurement_plan(
@@ -29,25 +34,19 @@ def generate_procurement_plan(
     transfer_proposals: list[TransferProposal],
     config: SupplyChainConfig,
 ) -> list[ProcurementRecommendation]:
-    """Recommend external supplier purchase orders after accounting for transfers.
-
-    Args:
-        medicines: Medicine catalog keyed by medicine_id.
-        predictions: Stockout predictions keyed by (facility_id, medicine_id).
-        transfer_proposals: Active redistribution proposals.
-        config: Validated supply-chain parameters.
-
-    Returns:
-        List of ProcurementRecommendation sorted by urgency and estimated cost.
-    """
-    inbound_by_key: dict[tuple[str, str], int] = defaultdict(int)
-    outbound_by_key: dict[tuple[str, str], int] = defaultdict(int)
+    """Recommend supplier purchase orders factoring in authorized transfers."""
+    authorized_in: dict[tuple[str, str], int] = defaultdict(int)
+    authorized_out: dict[tuple[str, str], int] = defaultdict(int)
+    pending_in: dict[tuple[str, str], int] = defaultdict(int)
 
     for proposal in transfer_proposals:
-        if proposal.status == ProposalStatus.REJECTED:
-            continue
-        inbound_by_key[(proposal.target_facility_id, proposal.medicine_id)] += proposal.quantity
-        outbound_by_key[(proposal.source_facility_id, proposal.medicine_id)] += proposal.quantity
+        target_key = (proposal.target_facility_id, proposal.medicine_id)
+        source_key = (proposal.source_facility_id, proposal.medicine_id)
+        if proposal.status in {ProposalStatus.APPROVED, ProposalStatus.EXECUTED}:
+            authorized_in[target_key] += proposal.quantity
+            authorized_out[source_key] += proposal.quantity
+        elif proposal.status == ProposalStatus.PENDING:
+            pending_in[target_key] += proposal.quantity
 
     recommendations: list[ProcurementRecommendation] = []
     for (facility_id, medicine_id), pred in sorted(predictions.items()):
@@ -62,13 +61,17 @@ def generate_procurement_plan(
         effective_lead_time = max(
             1, int(math.ceil(medicine.lead_time_days * config.lead_time_multiplier))
         )
-        inbound = inbound_by_key.get((facility_id, medicine_id), 0)
-        outbound = outbound_by_key.get((facility_id, medicine_id), 0)
+        key = (facility_id, medicine_id)
+        inbound = authorized_in.get(key, 0)
+        outbound = authorized_out.get(key, 0)
+        pending_units = pending_in.get(key, 0)
         effective_stock = max(0, pred.current_usable_stock + inbound - outbound)
 
-        statistical_safety = SERVICE_LEVEL_Z_95 * pred.demand_std_dev * math.sqrt(effective_lead_time)
+        stat_safety = (
+            SERVICE_LEVEL_Z_95_ONE_SIDED * pred.demand_std_dev * math.sqrt(effective_lead_time)
+        )
         policy_safety = config.safety_stock_days * demand
-        safety_stock = max(statistical_safety, policy_safety)
+        safety_stock = max(stat_safety, policy_safety)
 
         lead_time_demand = demand * effective_lead_time
         reorder_point = int(math.ceil(lead_time_demand + safety_stock))
@@ -88,12 +91,18 @@ def generate_procurement_plan(
             urgency = RiskSeverity.MODERATE
 
         offset_note = (
-            f" after crediting +{inbound} inbound transfer units" if inbound > 0 else ""
+            f" after crediting +{inbound} authorized transfer units" if inbound > 0 else ""
+        )
+        pending_note = (
+            f" Pending inbound transfer (+{pending_units} {medicine.unit}) will reduce/waive "
+            f"this order once approved."
+            if pending_units > 0
+            else ""
         )
         rationale = (
-            f"Effective stock ({effective_stock} {medicine.unit}{offset_note}) is at or below "
-            f"reorder point ({reorder_point} {medicine.unit}) for {effective_lead_time}-day lead "
-            f"time at {demand:.2f} {medicine.unit}/day demand."
+            f"Authorized effective stock ({effective_stock} {medicine.unit}{offset_note}) is at "
+            f"or below ROP ({reorder_point} {medicine.unit}) for {effective_lead_time}-day lead "
+            f"time at {demand:.2f} {medicine.unit}/day demand.{pending_note}"
         )
 
         recommendations.append(
@@ -120,5 +129,7 @@ def generate_procurement_plan(
         RiskSeverity.LOW: 3,
         RiskSeverity.HEALTHY: 4,
     }
-    recommendations.sort(key=lambda r: (urgency_rank[r.urgency], -r.estimated_cost_usd, r.facility_id))
+    recommendations.sort(
+        key=lambda r: (urgency_rank[r.urgency], -r.estimated_cost_usd, r.facility_id)
+    )
     return recommendations

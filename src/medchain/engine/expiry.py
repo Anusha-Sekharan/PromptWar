@@ -141,5 +141,7 @@ def analyze_expiry_risks(
         RiskSeverity.LOW: 3,
         RiskSeverity.HEALTHY: 4,
     }
-    risks.sort(key=lambda r: (severity_rank[r.severity], r.days_until_expiry, -r.projected_waste_units))
+    risks.sort(
+        key=lambda r: (severity_rank[r.severity], r.days_until_expiry, -r.projected_waste_units)
+    )
     return risks

@@ -95,9 +95,9 @@ def build_challenge_baseline(reference_date: date = DEFAULT_REFERENCE_DATE) -> S
     )
 
     # Exact inventory totals:
-    # Medicine X: Facility A = 5, Facility B = 100 (40 expiring soon + 60 long-dated), Facility C = 20
-    # Medicine Y: Facility A = 80 (35 expiring soon + 45 long-dated), Facility B = 10, Facility C = 15
-    # Medicine Z: Facility A = 20, Facility B = 15, Facility C = 120 (45 expiring soon + 75 long-dated)
+    # Medicine X: Facility A = 5, Facility B = 100 (40 expiring soon + 60 long-dated), C = 20
+    # Medicine Y: Facility A = 80 (35 expiring soon + 45 long-dated), Facility B = 10, C = 15
+    # Medicine Z: Facility A = 20, Facility B = 15, Facility C = 120 (45 expiring + 75 long)
     batches = (
         InventoryBatch("BX-A1", "FAC-A", "MED-X", 5, reference_date + timedelta(days=60)),
         InventoryBatch("BX-B1", "FAC-B", "MED-X", 40, reference_date + timedelta(days=18)),
@@ -117,13 +117,33 @@ def build_challenge_baseline(reference_date: date = DEFAULT_REFERENCE_DATE) -> S
     # Facility A Medicine X = 1.25/day -> 5 / 1.25 = 4.0 days until stockout!
     consumption_records = (
         ConsumptionRecord("FAC-A", "MED-X", (1.25,) * 14),
-        ConsumptionRecord("FAC-B", "MED-X", (1.4, 1.5, 1.5, 1.6, 1.4, 1.5, 1.5, 1.6, 1.4, 1.5, 1.5, 1.5, 1.5, 1.5)),
-        ConsumptionRecord("FAC-C", "MED-X", (1.8, 1.9, 2.0, 2.1, 2.0, 1.9, 2.0, 2.1, 2.0, 2.0, 2.1, 2.0, 2.0, 2.0)),
+        ConsumptionRecord(
+            "FAC-B",
+            "MED-X",
+            (1.4, 1.5, 1.5, 1.6, 1.4, 1.5, 1.5, 1.6, 1.4, 1.5, 1.5, 1.5, 1.5, 1.5),
+        ),
+        ConsumptionRecord(
+            "FAC-C",
+            "MED-X",
+            (1.8, 1.9, 2.0, 2.1, 2.0, 1.9, 2.0, 2.1, 2.0, 2.0, 2.1, 2.0, 2.0, 2.0),
+        ),
         ConsumptionRecord("FAC-A", "MED-Y", (1.2,) * 14),
-        ConsumptionRecord("FAC-B", "MED-Y", (2.0, 2.2, 2.0, 2.3, 2.1, 2.4, 2.2, 2.5, 2.3, 2.4, 2.5, 2.5, 2.5, 2.5)),
-        ConsumptionRecord("FAC-C", "MED-Y", (1.4, 1.5, 1.5, 1.6, 1.5, 1.4, 1.5, 1.6, 1.5, 1.5, 1.5, 1.6, 1.5, 1.5)),
+        ConsumptionRecord(
+            "FAC-B",
+            "MED-Y",
+            (2.0, 2.2, 2.0, 2.3, 2.1, 2.4, 2.2, 2.5, 2.3, 2.4, 2.5, 2.5, 2.5, 2.5),
+        ),
+        ConsumptionRecord(
+            "FAC-C",
+            "MED-Y",
+            (1.4, 1.5, 1.5, 1.6, 1.5, 1.4, 1.5, 1.6, 1.5, 1.5, 1.5, 1.6, 1.5, 1.5),
+        ),
         ConsumptionRecord("FAC-A", "MED-Z", (1.0,) * 14),
-        ConsumptionRecord("FAC-B", "MED-Z", (2.4, 2.5, 2.6, 2.5, 2.7, 2.8, 2.8, 2.9, 3.0, 3.0, 3.0, 3.1, 3.0, 3.0)),
+        ConsumptionRecord(
+            "FAC-B",
+            "MED-Z",
+            (2.4, 2.5, 2.6, 2.5, 2.7, 2.8, 2.8, 2.9, 3.0, 3.0, 3.0, 3.1, 3.0, 3.0),
+        ),
         ConsumptionRecord("FAC-C", "MED-Z", (1.5,) * 14),
     )
 
@@ -301,9 +321,11 @@ def build_metro_network(reference_date: date = DEFAULT_REFERENCE_DATE) -> Supply
         InventoryBatch("OX-W1", "DEPOT-WEST", "OXY-10", 85, reference_date + timedelta(days=90)),
         # Amoxicillin 500mg
         InventoryBatch("AM-E1", "CLIN-EAST", "AMOX-500", 18, reference_date + timedelta(days=60)),
-        InventoryBatch("AM-W1", "DEPOT-WEST", "AMOX-500", 300, reference_date + timedelta(days=180)),
+        InventoryBatch(
+            "AM-W1", "DEPOT-WEST", "AMOX-500", 300, reference_date + timedelta(days=180)
+        ),
         InventoryBatch("AM-N1", "HOSP-NORTH", "AMOX-500", 95, reference_date + timedelta(days=90)),
-        # Paracetamol IV (includes an already-expired batch to verify quarantine detection!)
+        # Paracetamol IV (includes an already-expired batch to verify quarantine detection)
         InventoryBatch("PA-M1", "HOSP-METRO", "PARA-IV", 15, reference_date - timedelta(days=2)),
         InventoryBatch("PA-M2", "HOSP-METRO", "PARA-IV", 110, reference_date + timedelta(days=75)),
         InventoryBatch("PA-N1", "HOSP-NORTH", "PARA-IV", 16, reference_date + timedelta(days=45)),
@@ -311,27 +333,47 @@ def build_metro_network(reference_date: date = DEFAULT_REFERENCE_DATE) -> Supply
     )
 
     consumption_records = (
-        ConsumptionRecord("HOSP-METRO", "INS-GLAR", (4.0, 4.2, 4.5, 4.6, 4.8, 5.0, 5.1, 5.2, 5.4, 5.5)),
-        ConsumptionRecord("HOSP-NORTH", "INS-GLAR", (3.0, 3.1, 3.2, 3.0, 3.3, 3.2, 3.4, 3.5, 3.4, 3.5)),
+        ConsumptionRecord(
+            "HOSP-METRO", "INS-GLAR", (4.0, 4.2, 4.5, 4.6, 4.8, 5.0, 5.1, 5.2, 5.4, 5.5)
+        ),
+        ConsumptionRecord(
+            "HOSP-NORTH", "INS-GLAR", (3.0, 3.1, 3.2, 3.0, 3.3, 3.2, 3.4, 3.5, 3.4, 3.5)
+        ),
         ConsumptionRecord("DEPOT-WEST", "INS-GLAR", (2.0,) * 10),
         ConsumptionRecord("HOSP-SOUTH", "INS-GLAR", (2.5,) * 10),
-        ConsumptionRecord("HOSP-NORTH", "CEF-1G", (6.5, 6.8, 7.0, 7.2, 7.5, 7.8, 8.0, 8.1, 8.2, 8.5)),
-        ConsumptionRecord("CLIN-EAST", "CEF-1G", (3.5, 3.8, 4.0, 4.0, 4.2, 4.1, 4.3, 4.2, 4.4, 4.5)),
+        ConsumptionRecord(
+            "HOSP-NORTH", "CEF-1G", (6.5, 6.8, 7.0, 7.2, 7.5, 7.8, 8.0, 8.1, 8.2, 8.5)
+        ),
+        ConsumptionRecord(
+            "CLIN-EAST", "CEF-1G", (3.5, 3.8, 4.0, 4.0, 4.2, 4.1, 4.3, 4.2, 4.4, 4.5)
+        ),
         ConsumptionRecord("HOSP-SOUTH", "CEF-1G", (3.0,) * 10),
         ConsumptionRecord("DEPOT-WEST", "CEF-1G", (4.0,) * 10),
-        ConsumptionRecord("CLIN-RURAL", "CEF-1G", (2.8, 3.0, 2.9, 3.1, 3.0, 3.0, 3.1, 3.0, 3.1, 3.0)),
-        ConsumptionRecord("HOSP-METRO", "EPI-PEN", (1.8, 2.0, 2.0, 2.1, 2.2, 2.2, 2.3, 2.4, 2.4, 2.5)),
+        ConsumptionRecord(
+            "CLIN-RURAL", "CEF-1G", (2.8, 3.0, 2.9, 3.1, 3.0, 3.0, 3.1, 3.0, 3.1, 3.0)
+        ),
+        ConsumptionRecord(
+            "HOSP-METRO", "EPI-PEN", (1.8, 2.0, 2.0, 2.1, 2.2, 2.2, 2.3, 2.4, 2.4, 2.5)
+        ),
         ConsumptionRecord("HOSP-SOUTH", "EPI-PEN", (0.8,) * 10),
         ConsumptionRecord("DEPOT-WEST", "EPI-PEN", (0.5,) * 10),
-        ConsumptionRecord("CLIN-EAST", "EPI-PEN", (1.2, 1.3, 1.2, 1.4, 1.3, 1.4, 1.5, 1.4, 1.5, 1.5)),
-        ConsumptionRecord("HOSP-SOUTH", "OXY-10", (3.8, 4.0, 4.0, 4.2, 4.3, 4.4, 4.5, 4.5, 4.6, 4.8)),
+        ConsumptionRecord(
+            "CLIN-EAST", "EPI-PEN", (1.2, 1.3, 1.2, 1.4, 1.3, 1.4, 1.5, 1.4, 1.5, 1.5)
+        ),
+        ConsumptionRecord(
+            "HOSP-SOUTH", "OXY-10", (3.8, 4.0, 4.0, 4.2, 4.3, 4.4, 4.5, 4.5, 4.6, 4.8)
+        ),
         ConsumptionRecord("HOSP-METRO", "OXY-10", (2.5,) * 10),
         ConsumptionRecord("DEPOT-WEST", "OXY-10", (1.5,) * 10),
-        ConsumptionRecord("CLIN-EAST", "AMOX-500", (5.5, 5.8, 6.0, 6.2, 6.4, 6.5, 6.6, 6.8, 7.0, 7.2)),
+        ConsumptionRecord(
+            "CLIN-EAST", "AMOX-500", (5.5, 5.8, 6.0, 6.2, 6.4, 6.5, 6.6, 6.8, 7.0, 7.2)
+        ),
         ConsumptionRecord("DEPOT-WEST", "AMOX-500", (4.0,) * 10),
         ConsumptionRecord("HOSP-NORTH", "AMOX-500", (3.2,) * 10),
         ConsumptionRecord("HOSP-METRO", "PARA-IV", (4.5,) * 10),
-        ConsumptionRecord("HOSP-NORTH", "PARA-IV", (4.8, 5.0, 5.0, 5.2, 5.3, 5.4, 5.5, 5.5, 5.6, 5.8)),
+        ConsumptionRecord(
+            "HOSP-NORTH", "PARA-IV", (4.8, 5.0, 5.0, 5.2, 5.3, 5.4, 5.5, 5.5, 5.6, 5.8)
+        ),
         ConsumptionRecord("DEPOT-WEST", "PARA-IV", (2.5,) * 10),
     )
 

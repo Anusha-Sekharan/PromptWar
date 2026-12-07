@@ -1,8 +1,9 @@
-"""Efficiency and scalability benchmark tests for MedChain AI."""
+"""Efficiency and scalability benchmark tests (latency + peak memory)."""
 
 from __future__ import annotations
 
 import time
+import tracemalloc
 import unittest
 from datetime import date, timedelta
 
@@ -16,70 +17,93 @@ from medchain.domain import (
 from medchain.engine import analyze_supply_network
 
 
+def _build_synthetic_network(num_facilities: int, num_medicines: int) -> SupplyScenario:
+    ref = date(2026, 12, 7)
+    facilities = tuple(
+        Facility(
+            facility_id=f"FAC-{i:03d}",
+            name=f"Facility {i}",
+            facility_type="Hospital",
+            region="Metro",
+            latitude=12.90 + (i % 10) * 0.015,
+            longitude=77.50 + (i // 10) * 0.015,
+            has_cold_chain=True,
+        )
+        for i in range(num_facilities)
+    )
+    medicines = tuple(
+        MedicineSpec(
+            medicine_id=f"MED-{m:02d}",
+            name=f"Medicine {m}",
+            category="Essential",
+            unit_cost_usd=10.0 + m,
+        )
+        for m in range(num_medicines)
+    )
+
+    batches: list[InventoryBatch] = []
+    records: list[ConsumptionRecord] = []
+    for fi in range(num_facilities):
+        for mi in range(num_medicines):
+            qty = 4 if (fi + mi) % 4 == 0 else 120
+            batches.append(
+                InventoryBatch(
+                    batch_id=f"B-{fi}-{mi}",
+                    facility_id=f"FAC-{fi:03d}",
+                    medicine_id=f"MED-{mi:02d}",
+                    quantity=qty,
+                    expiry_date=ref + timedelta(days=15 + ((fi + mi) % 60)),
+                )
+            )
+            records.append(
+                ConsumptionRecord(
+                    facility_id=f"FAC-{fi:03d}",
+                    medicine_id=f"MED-{mi:02d}",
+                    daily_usage=(2.0,) * 14,
+                )
+            )
+
+    return SupplyScenario(
+        scenario_id=f"perf_{num_facilities}x{num_medicines}",
+        name="Benchmark Network",
+        description="Synthetic scale benchmark",
+        reference_date=ref,
+        facilities=facilities,
+        medicines=medicines,
+        batches=tuple(batches),
+        consumption_records=tuple(records),
+    )
+
+
 class EfficiencyTests(unittest.TestCase):
-    def test_large_network_1000_batches_completes_under_250ms(self) -> None:
-        ref = date(2026, 12, 7)
-        facilities = tuple(
-            Facility(
-                facility_id=f"FAC-{i:03d}",
-                name=f"Facility {i}",
-                facility_type="Hospital",
-                region="Metro",
-                latitude=12.9 + (i % 10) * 0.03,
-                longitude=77.5 + (i // 10) * 0.03,
-                has_cold_chain=True,
-            )
-            for i in range(50)
-        )
-        medicines = tuple(
-            MedicineSpec(
-                medicine_id=f"MED-{m:02d}",
-                name=f"Medicine {m}",
-                category="Essential",
-                unit_cost_usd=10.0 + m,
-            )
-            for m in range(20)
-        )
-
-        batches: list[InventoryBatch] = []
-        records: list[ConsumptionRecord] = []
-        for fi in range(50):
-            for mi in range(20):
-                qty = 4 if (fi + mi) % 4 == 0 else 120
-                batches.append(
-                    InventoryBatch(
-                        batch_id=f"B-{fi}-{mi}",
-                        facility_id=f"FAC-{fi:03d}",
-                        medicine_id=f"MED-{mi:02d}",
-                        quantity=qty,
-                        expiry_date=ref + timedelta(days=15 + ((fi + mi) % 60)),
-                    )
-                )
-                records.append(
-                    ConsumptionRecord(
-                        facility_id=f"FAC-{fi:03d}",
-                        medicine_id=f"MED-{mi:02d}",
-                        daily_usage=(2.0,) * 14,
-                    )
-                )
-
-        scenario = SupplyScenario(
-            scenario_id="perf_1000",
-            name="Benchmark 1000 Batches",
-            description="Performance test network",
-            reference_date=ref,
-            facilities=facilities,
-            medicines=medicines,
-            batches=tuple(batches),
-            consumption_records=tuple(records),
-        )
-
+    def test_1000_batches_completes_under_250ms(self) -> None:
+        scenario = _build_synthetic_network(50, 20)
         start = time.perf_counter()
         report = analyze_supply_network(scenario)
         elapsed_ms = (time.perf_counter() - start) * 1000.0
 
         self.assertEqual(report.summary["batch_count"], 1000)
         self.assertLess(elapsed_ms, 250.0, f"Pipeline took {elapsed_ms:.1f} ms")
+
+    def test_worst_case_dense_3000_batches_bounded_memory_and_latency(self) -> None:
+        # Worst case: 100 nearby facilities, 30 medicines, dense transfer matching.
+        scenario = _build_synthetic_network(100, 30)
+
+        # Measure wall-clock latency cleanly without tracemalloc instrumentation overhead.
+        start = time.perf_counter()
+        report = analyze_supply_network(scenario)
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+
+        tracemalloc.start()
+        analyze_supply_network(scenario)
+        _, peak_bytes = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+
+        peak_mb = peak_bytes / (1024 * 1024)
+        self.assertEqual(report.summary["batch_count"], 3000)
+        self.assertGreater(len(report.transfer_proposals), 500)
+        self.assertLess(elapsed_ms, 1000.0, f"Dense 3000-batch run took {elapsed_ms:.1f} ms")
+        self.assertLess(peak_mb, 25.0, f"Peak memory exceeded budget: {peak_mb:.2f} MiB")
 
 
 if __name__ == "__main__":

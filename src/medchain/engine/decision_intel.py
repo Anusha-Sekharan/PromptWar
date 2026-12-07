@@ -55,13 +55,17 @@ def _build_stockout_insight(
     inbound_proposals: list[TransferProposal],
     proc_rec: ProcurementRecommendation | None,
 ) -> DecisionInsight:
-    fac_name = facilities[pred.facility_id].name if pred.facility_id in facilities else pred.facility_id
+    fac_name = (
+        facilities[pred.facility_id].name if pred.facility_id in facilities else pred.facility_id
+    )
     med_name = med.name if med else pred.medicine_id
     unit = med.unit if med else "units"
     dos_str = f"{pred.days_until_stockout:.1f}" if pred.days_until_stockout is not None else "N/A"
     lead_note = (
         f" while supplier lead time is {med.lead_time_days} days"
-        if med and pred.days_until_stockout is not None and pred.days_until_stockout <= med.lead_time_days
+        if med
+        and pred.days_until_stockout is not None
+        and pred.days_until_stockout <= med.lead_time_days
         else ""
     )
     why = (
@@ -79,8 +83,8 @@ def _build_stockout_insight(
         rescued = sum(t.units_saved_from_expiry for t in inbound_proposals)
         saved_usd = sum(t.estimated_value_saved_usd for t in inbound_proposals)
         donors_desc = ", ".join(
-            f"{facilities[t.source_facility_id].name} ({t.quantity} {unit} from batch {t.batch_id}, "
-            f"{t.distance_km:.0f} km away)"
+            f"{facilities[t.source_facility_id].name} ({t.quantity} {unit} from batch "
+            f"{t.batch_id}, {t.distance_km:.0f} km away)"
             for t in inbound_proposals
             if t.source_facility_id in facilities
         )
@@ -90,10 +94,14 @@ def _build_stockout_insight(
 
         new_dos = inbound_proposals[-1].target_days_of_supply_after_transfer
         new_dos_str = f"{new_dos:.1f}" if new_dos is not None else "extended"
-        actions.append(f"Approve inter-facility transfer of {total_in} {unit} from {donors_desc}.")
+        actions.append(
+            f"Approve inter-facility transfer of {total_in} {unit} from {donors_desc}."
+        )
         impact_msg = f"Extends {fac_name} coverage from {dos_str} days to {new_dos_str} days"
         if rescued > 0:
-            impact_msg += f" and prevents expiry of {rescued} {unit} (${saved_usd:.2f} value saved)"
+            impact_msg += (
+                f" and prevents expiry of {rescued} {unit} (${saved_usd:.2f} value saved)"
+            )
         impacts.append(impact_msg + ".")
 
     if proc_rec is not None:
@@ -104,7 +112,9 @@ def _build_stockout_insight(
         impacts.append("Restores target 30-day safety coverage after supplier delivery.")
 
     if not actions:
-        actions.append("Escalate emergency supplier expedited order; no nearby donor surplus available.")
+        actions.append(
+            "Escalate emergency supplier expedited order; no nearby donor surplus available."
+        )
         impacts.append("Prevents imminent clinical stockout disruption.")
 
     return DecisionInsight(
@@ -133,7 +143,9 @@ def _build_expiry_insight(
     facilities: dict[str, Facility],
     med: MedicineSpec | None,
 ) -> DecisionInsight:
-    fac_name = facilities[risk.facility_id].name if risk.facility_id in facilities else risk.facility_id
+    fac_name = (
+        facilities[risk.facility_id].name if risk.facility_id in facilities else risk.facility_id
+    )
     med_name = med.name if med else risk.medicine_id
     unit = med.unit if med else "units"
     unit_cost = med.unit_cost_usd if med else 0.0
@@ -145,12 +157,13 @@ def _build_expiry_insight(
         medicine_id=risk.medicine_id,
         affected_facilities=(risk.facility_id,),
         why_it_occurs=(
-            f"Batch {risk.batch_id} ({risk.quantity} {unit}) expires in {risk.days_until_expiry} days "
-            f"({risk.expiry_date.isoformat()}), exceeding local FEFO consumption capacity "
-            f"({risk.projected_consumed_before_expiry} {unit} projected consumed)."
+            f"Batch {risk.batch_id} ({risk.quantity} {unit}) expires in "
+            f"{risk.days_until_expiry} days ({risk.expiry_date.isoformat()}), exceeding local FEFO "
+            f"consumption capacity ({risk.projected_consumed_before_expiry} {unit} projected)."
         ),
         recommended_action=(
-            f"Execute {risk.recommended_action.value.replace('_', ' ')} for {residual_waste} unallocated {unit}."
+            f"Execute {risk.recommended_action.value.replace('_', ' ')} for "
+            f"{residual_waste} unallocated {unit}."
         ),
         quantified_impact=(
             f"Avoids ${residual_waste * unit_cost:.2f} in avoidable medicine wastage "

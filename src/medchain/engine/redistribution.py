@@ -271,6 +271,10 @@ def generate_redistribution_plan(
                     break
 
                 donors[candidate.donor_id][candidate.batch_id] -= candidate.quantity
+                if donors[candidate.donor_id][candidate.batch_id] <= 0:
+                    del donors[candidate.donor_id][candidate.batch_id]
+                if not donors[candidate.donor_id]:
+                    del donors[candidate.donor_id]
                 remaining_need -= candidate.quantity
                 capacity_left[target_id] -= candidate.quantity
                 stock_tracker[(candidate.donor_id, medicine_id)] -= candidate.quantity

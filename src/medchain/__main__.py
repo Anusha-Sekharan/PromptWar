@@ -33,7 +33,8 @@ def _print_cli_report(scenario_id: str, config: SupplyChainConfig, as_json: bool
         dos = f"{pred.days_until_stockout:.1f}d" if pred.days_until_stockout is not None else "inf"
         print(
             f"  - {pred.facility_id} | {pred.medicine_id}: {pred.current_usable_stock} units "
-            f"(demand {pred.predicted_daily_demand:.2f}/day, DoS={dos}, severity={pred.severity.value})"
+            f"(demand {pred.predicted_daily_demand:.2f}/day, DoS={dos}, "
+            f"severity={pred.severity.value})"
         )
 
     print("\n[2] Medicine Expiry Risks:")
@@ -62,7 +63,11 @@ def _print_cli_report(scenario_id: str, config: SupplyChainConfig, as_json: bool
 
     print("\n[5] AI Decision Intelligence:")
     for ins in report.decision_insights[:5]:
-        print(f"  * {ins.title}\n    Why: {ins.why_it_occurs}\n    Action: {ins.recommended_action}")
+        print(
+            f"  * {ins.title}\n"
+            f"    Why: {ins.why_it_occurs}\n"
+            f"    Action: {ins.recommended_action}"
+        )
 
     return 0
 

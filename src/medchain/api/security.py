@@ -124,7 +124,9 @@ def _parse_iso_date(raw: Any, field_name: str) -> date:
     try:
         return date.fromisoformat(raw.strip())
     except ValueError as exc:
-        raise InputValidationError(f"Field '{field_name}' is not a valid YYYY-MM-DD date.") from exc
+        raise InputValidationError(
+            f"Field '{field_name}' is not a valid YYYY-MM-DD date."
+        ) from exc
 
 
 def validate_config_overrides(payload: Any) -> SupplyChainConfig:
@@ -143,7 +145,11 @@ def validate_config_overrides(payload: Any) -> SupplyChainConfig:
                 payload, "lead_time_multiplier", min_value=0.25, max_value=4.0, default=1.0
             ),
             max_transfer_distance_km=_require_finite_float(
-                payload, "max_transfer_distance_km", min_value=10.0, max_value=2000.0, default=250.0
+                payload,
+                "max_transfer_distance_km",
+                min_value=10.0,
+                max_value=2000.0,
+                default=250.0,
             ),
             safety_stock_days=_require_finite_float(
                 payload, "safety_stock_days", min_value=0.0, max_value=30.0, default=7.0
@@ -159,10 +165,11 @@ def validate_config_overrides(payload: Any) -> SupplyChainConfig:
         raise InputValidationError(str(exc)) from exc
 
 
-def validate_proposal_action(payload: Any) -> tuple[str, ProposalStatus]:
+def validate_proposal_action(payload: Any) -> tuple[str, str, ProposalStatus]:
     """Validate transfer proposal status transition payloads."""
     if not isinstance(payload, dict):
         raise InputValidationError("Request payload must be a JSON object.")
+    scenario_key = _require_str(payload, "scenario_key", max_len=128)
     proposal_id = _require_str(payload, "proposal_id", max_len=40)
     action_raw = _require_str(payload, "status", max_len=20).lower()
     allowed = {
@@ -172,8 +179,10 @@ def validate_proposal_action(payload: Any) -> tuple[str, ProposalStatus]:
         "pending": ProposalStatus.PENDING,
     }
     if action_raw not in allowed:
-        raise InputValidationError("Invalid status; must be pending, approved, rejected, or executed.")
-    return proposal_id, allowed[action_raw]
+        raise InputValidationError(
+            "Invalid status; must be pending, approved, rejected, or executed."
+        )
+    return scenario_key, proposal_id, allowed[action_raw]
 
 
 def _parse_facilities(raw_facilities: list[Any]) -> tuple[tuple[Facility, ...], set[str]]:
@@ -195,11 +204,19 @@ def _parse_facilities(raw_facilities: list[Any]) -> tuple[tuple[Facility, ...], 
                 name=_require_str(item, "name"),
                 facility_type=_require_str(item, "facility_type"),
                 region=_require_str(item, "region"),
-                latitude=_require_finite_float(item, "latitude", min_value=-90.0, max_value=90.0),
-                longitude=_require_finite_float(item, "longitude", min_value=-180.0, max_value=180.0),
+                latitude=_require_finite_float(
+                    item, "latitude", min_value=-90.0, max_value=90.0
+                ),
+                longitude=_require_finite_float(
+                    item, "longitude", min_value=-180.0, max_value=180.0
+                ),
                 has_cold_chain=has_cold,
                 max_inbound_capacity_units=_require_int(
-                    item, "max_inbound_capacity_units", min_value=0, max_value=1_000_000, default=5000
+                    item,
+                    "max_inbound_capacity_units",
+                    min_value=0,
+                    max_value=1_000_000,
+                    default=5000,
                 ),
             )
         )
@@ -249,16 +266,22 @@ def _parse_batches(
     raw_batches: list[Any], facility_ids: set[str], medicine_ids: set[str]
 ) -> tuple[InventoryBatch, ...]:
     batches: list[InventoryBatch] = []
+    seen_batch_ids: set[str] = set()
     for item in raw_batches:
         if not isinstance(item, dict):
             raise InputValidationError("Each batch must be a JSON object.")
+        bid = _require_str(item, "batch_id", max_len=40)
+        if bid in seen_batch_ids:
+            raise InputValidationError(f"Duplicate batch_id '{bid}'.")
+        seen_batch_ids.add(bid)
+
         fid = _require_str(item, "facility_id", max_len=40)
         mid = _require_str(item, "medicine_id", max_len=40)
         if fid not in facility_ids or mid not in medicine_ids:
             raise InputValidationError("Batch references unknown facility_id or medicine_id.")
         batches.append(
             InventoryBatch(
-                batch_id=_require_str(item, "batch_id", max_len=40),
+                batch_id=bid,
                 facility_id=fid,
                 medicine_id=mid,
                 quantity=_require_int(item, "quantity", min_value=0, max_value=1_000_000),
@@ -272,6 +295,7 @@ def _parse_consumption_records(
     raw_records: list[Any], facility_ids: set[str], medicine_ids: set[str]
 ) -> tuple[ConsumptionRecord, ...]:
     records: list[ConsumptionRecord] = []
+    seen_pairs: set[tuple[str, str]] = set()
     for item in raw_records:
         if not isinstance(item, dict):
             raise InputValidationError("Each consumption record must be a JSON object.")
@@ -281,6 +305,13 @@ def _parse_consumption_records(
             raise InputValidationError(
                 "Consumption record references unknown facility_id or medicine_id."
             )
+        pair = (fid, mid)
+        if pair in seen_pairs:
+            raise InputValidationError(
+                f"Duplicate consumption record for facility '{fid}' and medicine '{mid}'."
+            )
+        seen_pairs.add(pair)
+
         usage_raw = item.get("daily_usage")
         if not isinstance(usage_raw, list) or len(usage_raw) > 365:
             raise InputValidationError("Field 'daily_usage' must be a list of <= 365 numbers.")

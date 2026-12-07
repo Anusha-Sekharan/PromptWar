@@ -35,8 +35,16 @@ class ScenarioEndToEndTests(unittest.TestCase):
         self.assertGreater(med_x_to_a[0].target_days_of_supply_after_transfer or 0.0, 10.0)
 
         # Medicine Y flows from Facility A (80u) and Medicine Z from Facility C (120u).
-        med_y_from_a = [t for t in report.transfer_proposals if t.medicine_id == "MED-Y" and t.source_facility_id == "FAC-A"]
-        med_z_from_c = [t for t in report.transfer_proposals if t.medicine_id == "MED-Z" and t.source_facility_id == "FAC-C"]
+        med_y_from_a = [
+            t
+            for t in report.transfer_proposals
+            if t.medicine_id == "MED-Y" and t.source_facility_id == "FAC-A"
+        ]
+        med_z_from_c = [
+            t
+            for t in report.transfer_proposals
+            if t.medicine_id == "MED-Z" and t.source_facility_id == "FAC-C"
+        ]
         self.assertTrue(med_y_from_a)
         self.assertTrue(med_z_from_c)
 

@@ -138,7 +138,10 @@ class StockoutPrediction:
                 else None
             ),
             "confidence_interval_days": (
-                [round(self.confidence_interval_days[0], 1), round(self.confidence_interval_days[1], 1)]
+                [
+                    round(self.confidence_interval_days[0], 1),
+                    round(self.confidence_interval_days[1], 1),
+                ]
                 if self.confidence_interval_days is not None
                 else None
             ),
