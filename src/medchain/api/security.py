@@ -31,6 +31,8 @@ SECURITY_HEADERS: dict[str, str] = {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "X-Permitted-Cross-Domain-Policies": "none",
 }
 
 
@@ -50,9 +52,7 @@ def safe_static_path(web_root: Path, request_path: str) -> Path | None:
 
     resolved_root = web_root.resolve()
     candidate = (resolved_root / relative).resolve()
-    if not candidate.is_relative_to(resolved_root):
-        return None
-    if not candidate.is_file():
+    if not candidate.is_relative_to(resolved_root) or not candidate.is_file():
         return None
     return candidate
 
@@ -107,6 +107,15 @@ def _require_int(
     if max_value is not None and raw > max_value:
         raise InputValidationError(f"Field '{key}' must be <= {max_value}.")
     return raw
+
+
+def _require_list(payload: dict[str, Any], key: str) -> list[Any]:
+    seq = payload.get(key)
+    if not isinstance(seq, list) or len(seq) > MAX_LIST_ITEMS:
+        raise InputValidationError(
+            f"Field '{key}' must be a list with <= {MAX_LIST_ITEMS} items."
+        )
+    return seq
 
 
 def _parse_iso_date(raw: Any, field_name: str) -> date:
@@ -167,35 +176,7 @@ def validate_proposal_action(payload: Any) -> tuple[str, ProposalStatus]:
     return proposal_id, allowed[action_raw]
 
 
-def parse_custom_scenario(payload: Any) -> SupplyScenario:
-    """Strictly validate and parse a user-submitted SupplyScenario JSON object."""
-    if not isinstance(payload, dict):
-        raise InputValidationError("Scenario payload must be a JSON object.")
-
-    scenario_id = _require_str(payload, "scenario_id", max_len=64)
-    name = _require_str(payload, "name", max_len=120)
-    description = _require_str(payload, "description", max_len=400)
-    ref_date = _parse_iso_date(payload.get("reference_date"), "reference_date")
-
-    raw_facilities = payload.get("facilities")
-    raw_medicines = payload.get("medicines")
-    raw_batches = payload.get("batches")
-    raw_consumption = payload.get("consumption_records")
-
-    for field_name, seq in (
-        ("facilities", raw_facilities),
-        ("medicines", raw_medicines),
-        ("batches", raw_batches),
-        ("consumption_records", raw_consumption),
-    ):
-        if not isinstance(seq, list) or len(seq) > MAX_LIST_ITEMS:
-            raise InputValidationError(
-                f"Field '{field_name}' must be a list with <= {MAX_LIST_ITEMS} items."
-            )
-
-    if not raw_facilities or not raw_medicines:
-        raise InputValidationError("Scenario must define at least one facility and one medicine.")
-
+def _parse_facilities(raw_facilities: list[Any]) -> tuple[tuple[Facility, ...], set[str]]:
     facilities: list[Facility] = []
     facility_ids: set[str] = set()
     for item in raw_facilities:
@@ -222,7 +203,10 @@ def parse_custom_scenario(payload: Any) -> SupplyScenario:
                 ),
             )
         )
+    return tuple(facilities), facility_ids
 
+
+def _parse_medicines(raw_medicines: list[Any]) -> tuple[tuple[MedicineSpec, ...], set[str]]:
     medicines: list[MedicineSpec] = []
     medicine_ids: set[str] = set()
     for item in raw_medicines:
@@ -258,7 +242,12 @@ def parse_custom_scenario(payload: Any) -> SupplyScenario:
                 ),
             )
         )
+    return tuple(medicines), medicine_ids
 
+
+def _parse_batches(
+    raw_batches: list[Any], facility_ids: set[str], medicine_ids: set[str]
+) -> tuple[InventoryBatch, ...]:
     batches: list[InventoryBatch] = []
     for item in raw_batches:
         if not isinstance(item, dict):
@@ -276,9 +265,14 @@ def parse_custom_scenario(payload: Any) -> SupplyScenario:
                 expiry_date=_parse_iso_date(item.get("expiry_date"), "expiry_date"),
             )
         )
+    return tuple(batches)
 
+
+def _parse_consumption_records(
+    raw_records: list[Any], facility_ids: set[str], medicine_ids: set[str]
+) -> tuple[ConsumptionRecord, ...]:
     records: list[ConsumptionRecord] = []
-    for item in raw_consumption:
+    for item in raw_records:
         if not isinstance(item, dict):
             raise InputValidationError("Each consumption record must be a JSON object.")
         fid = _require_str(item, "facility_id", max_len=40)
@@ -299,14 +293,33 @@ def parse_custom_scenario(payload: Any) -> SupplyScenario:
                 raise InputValidationError("Each daily_usage value must be finite and >= 0.")
             parsed_usage.append(val)
         records.append(ConsumptionRecord(fid, mid, tuple(parsed_usage)))
+    return tuple(records)
+
+
+def parse_custom_scenario(payload: Any) -> SupplyScenario:
+    """Strictly validate and parse a user-submitted SupplyScenario JSON object."""
+    if not isinstance(payload, dict):
+        raise InputValidationError("Scenario payload must be a JSON object.")
+
+    raw_facilities = _require_list(payload, "facilities")
+    raw_medicines = _require_list(payload, "medicines")
+    if not raw_facilities or not raw_medicines:
+        raise InputValidationError("Scenario must define at least one facility and one medicine.")
+
+    facilities, facility_ids = _parse_facilities(raw_facilities)
+    medicines, medicine_ids = _parse_medicines(raw_medicines)
+    batches = _parse_batches(_require_list(payload, "batches"), facility_ids, medicine_ids)
+    records = _parse_consumption_records(
+        _require_list(payload, "consumption_records"), facility_ids, medicine_ids
+    )
 
     return SupplyScenario(
-        scenario_id=scenario_id,
-        name=name,
-        description=description,
-        reference_date=ref_date,
-        facilities=tuple(facilities),
-        medicines=tuple(medicines),
-        batches=tuple(batches),
-        consumption_records=tuple(records),
+        scenario_id=_require_str(payload, "scenario_id", max_len=64),
+        name=_require_str(payload, "name", max_len=120),
+        description=_require_str(payload, "description", max_len=400),
+        reference_date=_parse_iso_date(payload.get("reference_date"), "reference_date"),
+        facilities=facilities,
+        medicines=medicines,
+        batches=batches,
+        consumption_records=records,
     )

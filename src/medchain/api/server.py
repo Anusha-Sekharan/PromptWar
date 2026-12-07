@@ -58,7 +58,9 @@ def _apply_proposal_statuses(
     return report_dict
 
 
-def _json_response(status: HTTPStatus, payload: dict[str, Any]) -> tuple[HTTPStatus, dict[str, str], bytes]:
+def _json_response(
+    status: HTTPStatus, payload: dict[str, Any]
+) -> tuple[HTTPStatus, dict[str, str], bytes]:
     body = json.dumps(payload).encode("utf-8")
     headers = {
         "Content-Type": "application/json; charset=utf-8",
@@ -80,6 +82,97 @@ def _parse_json_bytes(raw_bytes: bytes) -> Any:
         raise InputValidationError("Malformed JSON request body.") from exc
 
 
+def _handle_get(
+    raw_path: str, state_store: NetworkStateStore, web_root: Path
+) -> tuple[HTTPStatus, dict[str, str], bytes]:
+    parsed = urlparse(raw_path)
+    path = parsed.path
+
+    if path == "/api/health":
+        return _json_response(HTTPStatus.OK, {"status": "ok", "service": "medchain-ai"})
+    if path == "/api/scenarios":
+        return _json_response(HTTPStatus.OK, {"scenarios": list_scenarios()})
+    if path == "/api/analyze":
+        params = parse_qs(parsed.query)
+        scenario_id = params.get("scenario", ["challenge_baseline"])[0]
+        try:
+            scenario = get_scenario(scenario_id)
+        except KeyError:
+            return _json_response(
+                HTTPStatus.NOT_FOUND, {"error": f"Unknown scenario '{scenario_id}'."}
+            )
+        report = analyze_supply_network(scenario)
+        return _json_response(HTTPStatus.OK, _apply_proposal_statuses(report.to_dict(), state_store))
+
+    static_file = safe_static_path(web_root, path)
+    if static_file is None:
+        return _json_response(HTTPStatus.NOT_FOUND, {"error": "Resource not found."})
+
+    mime_type, _ = mimetypes.guess_type(str(static_file))
+    content_type = mime_type or "application/octet-stream"
+    if content_type.startswith("text/") or content_type == "application/javascript":
+        content_type = f"{content_type}; charset=utf-8"
+
+    data = static_file.read_bytes()
+    headers = {
+        "Content-Type": content_type,
+        "Content-Length": str(len(data)),
+        **SECURITY_HEADERS,
+    }
+    return HTTPStatus.OK, headers, data
+
+
+def _handle_post(
+    raw_path: str, body_bytes: bytes, state_store: NetworkStateStore
+) -> tuple[HTTPStatus, dict[str, str], bytes]:
+    path = urlparse(raw_path).path
+    try:
+        body = _parse_json_bytes(body_bytes)
+        if path == "/api/analyze":
+            if not isinstance(body, dict):
+                raise InputValidationError("Request payload must be a JSON object.")
+            scenario_id = body.get("scenario_id", "challenge_baseline")
+            if not isinstance(scenario_id, str):
+                raise InputValidationError("Field 'scenario_id' must be a string.")
+            include_llm = body.get("include_llm_briefing", False)
+            if not isinstance(include_llm, bool):
+                raise InputValidationError("Field 'include_llm_briefing' must be a boolean.")
+            try:
+                scenario = get_scenario(scenario_id)
+            except KeyError as exc:
+                raise InputValidationError(f"Unknown scenario_id '{scenario_id}'.") from exc
+            config = validate_config_overrides(body.get("config"))
+            report = analyze_supply_network(scenario, config, include_llm_briefing=include_llm)
+            return _json_response(
+                HTTPStatus.OK, _apply_proposal_statuses(report.to_dict(), state_store)
+            )
+
+        if path == "/api/analyze-custom":
+            if not isinstance(body, dict):
+                raise InputValidationError("Request payload must be a JSON object.")
+            scenario = parse_custom_scenario(body.get("scenario"))
+            config = validate_config_overrides(body.get("config"))
+            report = analyze_supply_network(scenario, config)
+            return _json_response(
+                HTTPStatus.OK, _apply_proposal_statuses(report.to_dict(), state_store)
+            )
+
+        if path == "/api/proposals/action":
+            proposal_id, new_status = validate_proposal_action(body)
+            state_store.set_status(proposal_id, new_status)
+            return _json_response(
+                HTTPStatus.OK, {"proposal_id": proposal_id, "status": new_status.value}
+            )
+
+        if path == "/api/proposals/reset":
+            state_store.reset()
+            return _json_response(HTTPStatus.OK, {"reset": True})
+
+        return _json_response(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
+    except InputValidationError as exc:
+        return _json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+
+
 def dispatch_request(
     method: str,
     raw_path: str,
@@ -88,93 +181,10 @@ def dispatch_request(
     web_root: Path = WEB_ROOT,
 ) -> tuple[HTTPStatus, dict[str, str], bytes]:
     """Route an HTTP request purely in-memory and return (status, headers, body)."""
-    parsed = urlparse(raw_path)
-    path = parsed.path
-
     if method == "GET":
-        if path == "/api/health":
-            return _json_response(HTTPStatus.OK, {"status": "ok", "service": "medchain-ai"})
-
-        if path == "/api/scenarios":
-            return _json_response(HTTPStatus.OK, {"scenarios": list_scenarios()})
-
-        if path == "/api/analyze":
-            params = parse_qs(parsed.query)
-            scenario_id = params.get("scenario", ["challenge_baseline"])[0]
-            try:
-                scenario = get_scenario(scenario_id)
-            except KeyError:
-                return _json_response(
-                    HTTPStatus.NOT_FOUND,
-                    {"error": f"Unknown scenario '{scenario_id}'."},
-                )
-            report = analyze_supply_network(scenario)
-            payload = _apply_proposal_statuses(report.to_dict(), state_store)
-            return _json_response(HTTPStatus.OK, payload)
-
-        static_file = safe_static_path(web_root, path)
-        if static_file is None:
-            return _json_response(HTTPStatus.NOT_FOUND, {"error": "Resource not found."})
-
-        mime_type, _ = mimetypes.guess_type(str(static_file))
-        content_type = mime_type or "application/octet-stream"
-        if content_type.startswith("text/") or content_type == "application/javascript":
-            content_type = f"{content_type}; charset=utf-8"
-
-        data = static_file.read_bytes()
-        headers = {
-            "Content-Type": content_type,
-            "Content-Length": str(len(data)),
-            **SECURITY_HEADERS,
-        }
-        return HTTPStatus.OK, headers, data
-
+        return _handle_get(raw_path, state_store, web_root)
     if method == "POST":
-        try:
-            body = _parse_json_bytes(body_bytes)
-            if path == "/api/analyze":
-                if not isinstance(body, dict):
-                    raise InputValidationError("Request payload must be a JSON object.")
-                scenario_id = body.get("scenario_id", "challenge_baseline")
-                if not isinstance(scenario_id, str):
-                    raise InputValidationError("Field 'scenario_id' must be a string.")
-                try:
-                    scenario = get_scenario(scenario_id)
-                except KeyError as exc:
-                    raise InputValidationError(f"Unknown scenario_id '{scenario_id}'.") from exc
-                config = validate_config_overrides(body.get("config"))
-                include_llm = bool(body.get("include_llm_briefing", False))
-                report = analyze_supply_network(
-                    scenario, config, include_llm_briefing=include_llm
-                )
-                payload = _apply_proposal_statuses(report.to_dict(), state_store)
-                return _json_response(HTTPStatus.OK, payload)
-
-            if path == "/api/analyze-custom":
-                if not isinstance(body, dict):
-                    raise InputValidationError("Request payload must be a JSON object.")
-                scenario = parse_custom_scenario(body.get("scenario"))
-                config = validate_config_overrides(body.get("config"))
-                report = analyze_supply_network(scenario, config)
-                payload = _apply_proposal_statuses(report.to_dict(), state_store)
-                return _json_response(HTTPStatus.OK, payload)
-
-            if path == "/api/proposals/action":
-                proposal_id, new_status = validate_proposal_action(body)
-                state_store.set_status(proposal_id, new_status)
-                return _json_response(
-                    HTTPStatus.OK,
-                    {"proposal_id": proposal_id, "status": new_status.value},
-                )
-
-            if path == "/api/proposals/reset":
-                state_store.reset()
-                return _json_response(HTTPStatus.OK, {"reset": True})
-
-            return _json_response(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
-        except InputValidationError as exc:
-            return _json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-
+        return _handle_post(raw_path, body_bytes, state_store)
     return _json_response(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "Method not allowed."})
 
 
@@ -189,8 +199,7 @@ def create_handler_class(state_store: NetworkStateStore) -> type[BaseHTTPRequest
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
-        def _send_dispatched(self, method: str, body_bytes: bytes = b"") -> None:
-            status, headers, body = dispatch_request(method, self.path, body_bytes, state_store)
+        def _write_response(self, status: HTTPStatus, headers: dict[str, str], body: bytes) -> None:
             self.send_response(status)
             for key, value in headers.items():
                 self.send_header(key, value)
@@ -198,7 +207,8 @@ def create_handler_class(state_store: NetworkStateStore) -> type[BaseHTTPRequest
             self.wfile.write(body)
 
         def do_GET(self) -> None:  # noqa: N802
-            self._send_dispatched("GET")
+            status, headers, body = dispatch_request("GET", self.path, b"", state_store)
+            self._write_response(status, headers, body)
 
         def do_POST(self) -> None:  # noqa: N802
             raw_len = self.headers.get("Content-Length", "0")
@@ -217,15 +227,12 @@ def create_handler_class(state_store: NetworkStateStore) -> type[BaseHTTPRequest
                         )
                     },
                 )
-                self.send_response(status)
-                for key, value in headers.items():
-                    self.send_header(key, value)
-                self.end_headers()
-                self.wfile.write(body)
+                self._write_response(status, headers, body)
                 return
 
             body_bytes = self.rfile.read(content_length)
-            self._send_dispatched("POST", body_bytes)
+            status, headers, body = dispatch_request("POST", self.path, body_bytes, state_store)
+            self._write_response(status, headers, body)
 
     return MedChainRequestHandler
 

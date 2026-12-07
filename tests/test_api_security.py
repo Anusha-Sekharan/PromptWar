@@ -91,6 +91,30 @@ class ApiSecurityTests(unittest.TestCase):
         )
         self.assertEqual(big_status, HTTPStatus.BAD_REQUEST)
 
+    def test_static_files_and_method_not_allowed(self) -> None:
+        for asset in ("/", "/index.html", "/styles.css", "/app.js"):
+            status, headers, body = self._call("GET", asset)
+            self.assertEqual(status, HTTPStatus.OK)
+            self.assertGreater(len(body), 100)
+            self.assertEqual(headers.get("X-Frame-Options"), "DENY")
+
+        status, _, _ = self._call("DELETE", "/api/health")
+        self.assertEqual(status, HTTPStatus.METHOD_NOT_ALLOWED)
+
+    def test_custom_scenario_rejects_duplicate_and_unknown_references(self) -> None:
+        base = build_challenge_baseline().to_dict()
+        dup_fac = json.loads(json.dumps(base))
+        dup_fac["facilities"].append(dup_fac["facilities"][0])
+        status, _, body = self._call("POST", "/api/analyze-custom", {"scenario": dup_fac})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertIn("Duplicate facility_id", json.loads(body)["error"])
+
+        bad_batch = json.loads(json.dumps(base))
+        bad_batch["batches"][0]["facility_id"] = "UNKNOWN-FAC"
+        b_status, _, b_body = self._call("POST", "/api/analyze-custom", {"scenario": bad_batch})
+        self.assertEqual(b_status, HTTPStatus.BAD_REQUEST)
+        self.assertIn("unknown facility_id", json.loads(b_body)["error"])
+
     def test_frontend_avoids_unsafe_inner_html_and_includes_wcag_landmarks(self) -> None:
         js_source = (WEB_ROOT / "app.js").read_text(encoding="utf-8")
         html_source = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
@@ -99,7 +123,8 @@ class ApiSecurityTests(unittest.TestCase):
         self.assertIn('class="skip-link"', html_source)
         self.assertIn('aria-live="polite"', html_source)
         self.assertIn('role="tablist"', html_source)
-        self.assertIn("index.html", (WEB_ROOT / "index.html").name)
+        self.assertIn('class="map-legend"', html_source)
+        self.assertIn("aria-valuetext", js_source)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ const state = {
 const els = {
   scenarioSelect: document.getElementById("scenario-select"),
   scenarioDesc: document.getElementById("scenario-desc"),
+  exportReportBtn: document.getElementById("export-report-btn"),
   contrastToggle: document.getElementById("contrast-toggle"),
   statusLive: document.getElementById("status-live"),
   errorBanner: document.getElementById("error-banner"),
@@ -80,10 +81,20 @@ function getConfigPayload() {
 }
 
 function updateSliderLabels() {
-  els.demandMultVal.textContent = `${Number(els.demandMult.value).toFixed(2)}x`;
-  els.leadMultVal.textContent = `${Number(els.leadMult.value).toFixed(2)}x`;
-  els.maxDistVal.textContent = `${els.maxDist.value} km`;
-  els.safetyDaysVal.textContent = `${els.safetyDays.value} days`;
+  const demandText = `${Number(els.demandMult.value).toFixed(2)}x`;
+  const leadText = `${Number(els.leadMult.value).toFixed(2)}x`;
+  const distText = `${els.maxDist.value} km`;
+  const safetyText = `${els.safetyDays.value} days`;
+
+  els.demandMultVal.textContent = demandText;
+  els.leadMultVal.textContent = leadText;
+  els.maxDistVal.textContent = distText;
+  els.safetyDaysVal.textContent = safetyText;
+
+  els.demandMult.setAttribute("aria-valuetext", `${demandText} normal demand`);
+  els.leadMult.setAttribute("aria-valuetext", `${leadText} normal supplier lead time`);
+  els.maxDist.setAttribute("aria-valuetext", `${distText} maximum transfer distance`);
+  els.safetyDays.setAttribute("aria-valuetext", `${safetyText} safety stock buffer`);
 }
 
 async function runAnalysis() {
@@ -153,6 +164,16 @@ function renderNetworkMap(report) {
   const facilities = report.scenario.facilities;
   if (!facilities.length) return;
 
+  const activeTransfers = report.transfer_proposals.filter((t) => t.status !== "rejected");
+  const summaryText = `${facilities.length} facilities plotted; ${activeTransfers.length} active transfer corridors.`;
+  svg.setAttribute("aria-label", `Supply network map: ${summaryText}`);
+
+  const titleNode = svgEl("title");
+  titleNode.textContent = `Supply Network Map for ${report.scenario.name}`;
+  const descNode = svgEl("desc");
+  descNode.textContent = summaryText;
+  svg.append(titleNode, descNode);
+
   const lats = facilities.map((f) => f.latitude);
   const lons = facilities.map((f) => f.longitude);
   const minLat = Math.min(...lats);
@@ -184,7 +205,6 @@ function renderNetworkMap(report) {
     }
   }
 
-  const activeTransfers = report.transfer_proposals.filter((t) => t.status !== "rejected");
   for (const trf of activeTransfers) {
     const src = coords.get(trf.source_facility_id);
     const dst = coords.get(trf.target_facility_id);
@@ -453,6 +473,15 @@ function initTabs() {
         const prev = tabs[(idx - 1 + tabs.length) % tabs.length];
         prev.focus();
         activateTab(prev);
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        tabs[0].focus();
+        activateTab(tabs[0]);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        const last = tabs[tabs.length - 1];
+        last.focus();
+        activateTab(last);
       }
     });
   });
@@ -506,14 +535,32 @@ function initEvents() {
     if (state.report) renderStockouts(state.report);
   });
 
+  els.exportReportBtn.addEventListener("click", () => {
+    if (!state.report) return;
+    const blob = new Blob([JSON.stringify(state.report, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `medchain-report-${state.report.scenario.scenario_id}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    announce("Exported supply intelligence report as JSON.");
+  });
+
   els.resetProposalsBtn.addEventListener("click", async () => {
-    await fetch("/api/proposals/reset", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    announce("All transfer proposal authorizations reset to pending.");
-    await runAnalysis();
+    showError("");
+    try {
+      const resp = await fetch("/api/proposals/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!resp.ok) throw new Error("Failed to reset transfer authorizations.");
+      announce("All transfer proposal authorizations reset to pending.");
+      await runAnalysis();
+    } catch (err) {
+      showError(err.message);
+    }
   });
 
   els.loadTemplateBtn.addEventListener("click", () => {

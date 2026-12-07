@@ -25,6 +25,9 @@
           <option value="challenge_baseline">Challenge Baseline (Facilities A, B, C)</option>
           <option value="metro_network">Metro Regional Healthcare Network</option>
         </select>
+        <button id="export-report-btn" type="button" class="btn btn-secondary">
+          Export Report JSON
+        </button>
         <button
           id="contrast-toggle"
           type="button"
@@ -122,6 +125,13 @@
             role="img"
             aria-label="Supply network map showing facilities and recommended medicine transfers"
           ></svg>
+          <ul class="map-legend" aria-label="Network map severity and corridor legend">
+            <li><span class="legend-dot legend-critical" aria-hidden="true"></span>Critical Risk</li>
+            <li><span class="legend-dot legend-high" aria-hidden="true"></span>High Risk</li>
+            <li><span class="legend-dot legend-moderate" aria-hidden="true"></span>Moderate Risk</li>
+            <li><span class="legend-dot legend-healthy" aria-hidden="true"></span>Healthy Stock</li>
+            <li><span class="legend-line" aria-hidden="true"></span>Active Transfer Corridor</li>
+          </ul>
           <p id="network-map-summary" class="panel-note"></p>
         </div>
 
