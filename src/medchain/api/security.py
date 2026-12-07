@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import math
+import threading
+import time
+from collections import deque
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -38,6 +41,33 @@ SECURITY_HEADERS: dict[str, str] = {
 
 class InputValidationError(ValueError):
     """Raised when an untrusted API request fails schema or bounds validation."""
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe in-memory per-client sliding-window rate limiter."""
+
+    def __init__(self, max_requests: int = 120, window_seconds: float = 60.0) -> None:
+        self._max_requests = max_requests
+        self._window_seconds = window_seconds
+        self._lock = threading.Lock()
+        self._hits: dict[str, deque[float]] = {}
+
+    def allow(self, client_key: str) -> bool:
+        """Return True if `client_key` is within quota, False if rate-limited."""
+        now = time.monotonic()
+        cutoff = now - self._window_seconds
+        with self._lock:
+            bucket = self._hits.setdefault(client_key, deque())
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= self._max_requests:
+                return False
+            bucket.append(now)
+            if len(self._hits) > 4096:
+                stale = [k for k, q in self._hits.items() if not q or q[-1] <= cutoff]
+                for key in stale:
+                    del self._hits[key]
+            return True
 
 
 def safe_static_path(web_root: Path, request_path: str) -> Path | None:

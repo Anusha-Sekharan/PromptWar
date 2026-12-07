@@ -58,6 +58,8 @@ def analyze_expiry_risks(
 ) -> list[ExpiryRisk]:
     """Simulate FEFO dispensing per facility-medicine pair and flag expiring stock.
 
+    Complexity: O(B log B) time and O(B) space across B inventory batches.
+
     Args:
         batches: Lot-tracked inventory across facilities.
         medicines: Catalog lookup keyed by medicine_id.

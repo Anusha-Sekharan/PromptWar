@@ -30,6 +30,7 @@ from medchain.api.security import (
     MAX_REQUEST_BODY_BYTES,
     SECURITY_HEADERS,
     InputValidationError,
+    SlidingWindowRateLimiter,
     parse_custom_scenario,
     safe_static_path,
     validate_config_overrides,
@@ -321,6 +322,7 @@ def _handle_get(
     resp_headers = {
         "Content-Type": content_type,
         "Content-Length": str(len(data)),
+        "Cache-Control": "public, max-age=300",
         **SECURITY_HEADERS,
     }
     return HTTPStatus.OK, resp_headers, data
@@ -335,6 +337,13 @@ def _handle_post(
     path = urlparse(raw_path).path
     try:
         verify_same_origin(headers)
+        normalized_headers = {k.lower(): v for k, v in headers.items()}
+        content_type = normalized_headers.get("content-type", "")
+        if content_type and "application/json" not in content_type.lower():
+            return _json_response(
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                {"error": "Content-Type must be application/json."},
+            )
         body = _parse_json_bytes(body_bytes)
 
         if path == "/api/auth/session":
@@ -431,8 +440,15 @@ def dispatch_request(
     *,
     headers: dict[str, str] | None = None,
     web_root: Path = WEB_ROOT,
+    rate_limiter: SlidingWindowRateLimiter | None = None,
+    client_ip: str = "127.0.0.1",
 ) -> tuple[HTTPStatus, dict[str, str], bytes]:
     """Route an HTTP request purely in-memory and return (status, headers, body)."""
+    if rate_limiter is not None and not rate_limiter.allow(client_ip):
+        return _json_response(
+            HTTPStatus.TOO_MANY_REQUESTS,
+            {"error": "Rate limit exceeded. Please retry shortly."},
+        )
     req_headers = headers or {}
     if method == "GET":
         return _handle_get(raw_path, req_headers, state_store, web_root)
@@ -441,13 +457,23 @@ def dispatch_request(
     return _json_response(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "Method not allowed."})
 
 
-def create_handler_class(state_store: NetworkStateStore) -> type[BaseHTTPRequestHandler]:
+def create_handler_class(
+    state_store: NetworkStateStore,
+    rate_limiter: SlidingWindowRateLimiter | None = None,
+) -> type[BaseHTTPRequestHandler]:
     """Build a request handler bound to a specific NetworkStateStore instance."""
+
+    limiter = rate_limiter or SlidingWindowRateLimiter()
 
     class MedChainRequestHandler(BaseHTTPRequestHandler):
         """REST API & static UI adapter delegating to `dispatch_request`."""
 
         server_version = "MedChainAI/1.0"
+        timeout = 10.0
+
+        def setup(self) -> None:
+            self.connection.settimeout(self.timeout)
+            super().setup()
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
@@ -463,7 +489,13 @@ def create_handler_class(state_store: NetworkStateStore) -> type[BaseHTTPRequest
 
         def do_GET(self) -> None:  # noqa: N802
             status, headers, body = dispatch_request(
-                "GET", self.path, b"", state_store, headers=dict(self.headers)
+                "GET",
+                self.path,
+                b"",
+                state_store,
+                headers=dict(self.headers),
+                rate_limiter=limiter,
+                client_ip=self.client_address[0],
             )
             self._write_response(status, headers, body)
 
@@ -489,7 +521,13 @@ def create_handler_class(state_store: NetworkStateStore) -> type[BaseHTTPRequest
 
             body_bytes = self.rfile.read(content_length)
             status, headers, body = dispatch_request(
-                "POST", self.path, body_bytes, state_store, headers=dict(self.headers)
+                "POST",
+                self.path,
+                body_bytes,
+                state_store,
+                headers=dict(self.headers),
+                rate_limiter=limiter,
+                client_ip=self.client_address[0],
             )
             self._write_response(status, headers, body)
 

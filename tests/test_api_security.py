@@ -10,7 +10,7 @@ from http import HTTPStatus
 from pathlib import Path
 
 from medchain.api.auth import OperatorRole, issue_session_token
-from medchain.api.security import MAX_REQUEST_BODY_BYTES
+from medchain.api.security import MAX_REQUEST_BODY_BYTES, SlidingWindowRateLimiter
 from medchain.api.server import NetworkStateStore, dispatch_request
 from medchain.data import build_challenge_baseline
 from medchain.domain import ProposalStatus
@@ -226,6 +226,27 @@ class ApiSecurityTests(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
             results = list(pool.map(approve_one, [p["proposal_id"] for p in proposals]))
         self.assertTrue(all(st == HTTPStatus.OK for st in results))
+
+    def test_rate_limiter_content_type_and_static_cache_headers(self) -> None:
+        limiter = SlidingWindowRateLimiter(max_requests=2, window_seconds=60.0)
+        for expected in (HTTPStatus.OK, HTTPStatus.OK, HTTPStatus.TOO_MANY_REQUESTS):
+            status, _, _ = dispatch_request(
+                "GET", "/api/health", b"", self.store, rate_limiter=limiter
+            )
+            self.assertEqual(status, expected)
+
+        bad_ct, _, _ = dispatch_request(
+            "POST",
+            "/api/analyze",
+            b'{"scenario_id":"challenge_baseline"}',
+            self.store,
+            headers={"Content-Type": "text/plain"},
+        )
+        self.assertEqual(bad_ct, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+
+        static_status, static_headers, _ = dispatch_request("GET", "/styles.css", b"", self.store)
+        self.assertEqual(static_status, HTTPStatus.OK)
+        self.assertEqual(static_headers.get("Cache-Control"), "public, max-age=300")
 
 
 if __name__ == "__main__":

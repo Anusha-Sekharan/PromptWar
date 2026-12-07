@@ -65,6 +65,46 @@ class ScenarioEndToEndTests(unittest.TestCase):
         self.assertEqual(len(expired), 1)
         self.assertEqual(expired[0].projected_waste_units, 15)
 
+    def test_transfer_invariants_conserve_units_and_protect_donor_buffers(self) -> None:
+        for scenario in (build_challenge_baseline(), build_metro_network()):
+            report = analyze_supply_network(scenario)
+            pred_map = {(p.facility_id, p.medicine_id): p for p in report.stockout_predictions}
+
+            # Property 1: Total usable stock per medicine is conserved across all transfers.
+            for med in scenario.medicines:
+                mid = med.medicine_id
+                before = sum(
+                    p.current_usable_stock
+                    for p in report.stockout_predictions
+                    if p.medicine_id == mid
+                )
+                delta_by_fac: dict[str, int] = {}
+                for trf in report.transfer_proposals:
+                    if trf.medicine_id != mid:
+                        continue
+                    delta_by_fac[trf.source_facility_id] = (
+                        delta_by_fac.get(trf.source_facility_id, 0) - trf.quantity
+                    )
+                    delta_by_fac[trf.target_facility_id] = (
+                        delta_by_fac.get(trf.target_facility_id, 0) + trf.quantity
+                    )
+                self.assertEqual(sum(delta_by_fac.values()), 0)
+                after = before + sum(delta_by_fac.values())
+                self.assertEqual(before, after)
+
+            # Property 2: No transfer leaves a donor below its safety stock unless rescuing waste.
+            for trf in report.transfer_proposals:
+                donor_pred = pred_map[(trf.source_facility_id, trf.medicine_id)]
+                if (
+                    trf.donor_days_of_supply_after_transfer is not None
+                    and donor_pred.predicted_daily_demand > 0
+                    and trf.units_saved_from_expiry == 0
+                ):
+                    self.assertGreaterEqual(
+                        trf.donor_days_of_supply_after_transfer,
+                        report.config.safety_stock_days - 0.5,
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

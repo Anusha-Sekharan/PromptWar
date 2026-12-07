@@ -223,7 +223,11 @@ def generate_redistribution_plan(
     reference_date: date,
     config: SupplyChainConfig,
 ) -> list[TransferProposal]:
-    """Match surplus medicine batches to deficit facilities under real-world constraints."""
+    """Match surplus medicine batches to deficit facilities under real-world constraints.
+
+    Complexity: O(F^2 + M * D * B_m) worst-case time with precomputed Haversine matrix
+    and exhausted-batch pruning, and O(F^2 + B) space.
+    """
     batches_by_fm: dict[tuple[str, str], list[InventoryBatch]] = defaultdict(list)
     for batch in batches:
         batches_by_fm[(batch.facility_id, batch.medicine_id)].append(batch)

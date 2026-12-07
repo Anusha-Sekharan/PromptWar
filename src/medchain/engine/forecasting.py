@@ -93,7 +93,11 @@ def predict_stockouts(
     reference_date: date,
     config: SupplyChainConfig,
 ) -> list[StockoutPrediction]:
-    """Generate stockout predictions for every observed facility-medicine pair."""
+    """Generate stockout predictions for every observed facility-medicine pair.
+
+    Complexity: O(B + R * T + K log K) time and O(B + K) space, where B is batch
+    count, R is consumption record count, T is history length, and K is unique pairs.
+    """
     usable_by_key: dict[tuple[str, str], int] = {}
     expired_by_key: dict[tuple[str, str], int] = {}
     all_keys: set[tuple[str, str]] = set()

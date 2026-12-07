@@ -105,6 +105,14 @@ class EfficiencyTests(unittest.TestCase):
         self.assertLess(elapsed_ms, 1000.0, f"Dense 3000-batch run took {elapsed_ms:.1f} ms")
         self.assertLess(peak_mb, 25.0, f"Peak memory exceeded budget: {peak_mb:.2f} MiB")
 
+    def test_500_facility_network_scales_within_budget(self) -> None:
+        scenario = _build_synthetic_network(500, 5)
+        start = time.perf_counter()
+        report = analyze_supply_network(scenario)
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        self.assertEqual(report.summary["facility_count"], 500)
+        self.assertLess(elapsed_ms, 2500.0, f"500-facility network took {elapsed_ms:.1f} ms")
+
 
 if __name__ == "__main__":
     unittest.main()

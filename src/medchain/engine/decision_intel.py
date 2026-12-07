@@ -274,7 +274,7 @@ def generate_executive_briefing(summary: dict[str, Any], insights: list[Decision
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:  # noqa: S310 (HTTPS endpoint fixed)
+        with urllib.request.urlopen(req, timeout=8) as resp:  # nosec B310  # noqa: S310
             body = json.loads(resp.read().decode("utf-8"))
         text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
         return text or deterministic
