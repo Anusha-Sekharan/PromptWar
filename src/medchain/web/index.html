@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MedChain AI — Predictive Medicine Supply Intelligence</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">M+</span>
+        <div>
+          <h1>MedChain AI</h1>
+          <p class="subtitle">Predictive Medicine Supply &amp; Redistribution Intelligence</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <label class="control-label" for="scenario-select">Active Scenario</label>
+        <select id="scenario-select" aria-describedby="scenario-desc">
+          <option value="challenge_baseline">Challenge Baseline (Facilities A, B, C)</option>
+          <option value="metro_network">Metro Regional Healthcare Network</option>
+        </select>
+        <button
+          id="contrast-toggle"
+          type="button"
+          class="btn btn-secondary"
+          aria-pressed="false"
+        >
+          High Contrast Mode
+        </button>
+      </div>
+    </div>
+    <p id="scenario-desc" class="scenario-desc"></p>
+  </header>
+
+  <main id="main-content" class="container" tabindex="-1">
+    <div id="status-live" class="sr-only" role="status" aria-live="polite"></div>
+    <div id="error-banner" class="alert-banner hidden" role="alert"></div>
+
+    <section aria-labelledby="briefing-heading" class="briefing-card">
+      <h2 id="briefing-heading">Executive Decision Briefing</h2>
+      <p id="executive-briefing" class="briefing-text">Loading supply-chain intelligence...</p>
+    </section>
+
+    <section aria-labelledby="kpi-heading" class="kpi-section">
+      <h2 id="kpi-heading" class="sr-only">Key Supply Chain Metrics</h2>
+      <div id="kpi-grid" class="kpi-grid"></div>
+    </section>
+
+    <section aria-labelledby="sim-heading" class="panel simulator-panel">
+      <div class="panel-header">
+        <h2 id="sim-heading">What-If Supply Chain Simulator</h2>
+        <button id="reset-sim-btn" type="button" class="btn btn-secondary">Reset Defaults</button>
+      </div>
+      <div class="simulator-grid">
+        <div class="sim-control">
+          <label for="demand-mult">
+            Demand Surge Multiplier: <strong id="demand-mult-val">1.00x</strong>
+          </label>
+          <input id="demand-mult" type="range" min="0.5" max="3.0" step="0.1" value="1.0">
+        </div>
+        <div class="sim-control">
+          <label for="lead-mult">
+            Supplier Lead-Time Multiplier: <strong id="lead-mult-val">1.00x</strong>
+          </label>
+          <input id="lead-mult" type="range" min="0.5" max="2.5" step="0.1" value="1.0">
+        </div>
+        <div class="sim-control">
+          <label for="max-dist">
+            Max Transfer Distance: <strong id="max-dist-val">250 km</strong>
+          </label>
+          <input id="max-dist" type="range" min="20" max="500" step="10" value="250">
+        </div>
+        <div class="sim-control">
+          <label for="safety-days">
+            Safety Stock Buffer: <strong id="safety-days-val">7 days</strong>
+          </label>
+          <input id="safety-days" type="range" min="3" max="14" step="1" value="7">
+        </div>
+      </div>
+    </section>
+
+    <nav aria-label="Intelligence Modules" class="tabs-nav">
+      <div role="tablist" aria-label="MedChain AI Intelligence Views" class="tablist">
+        <button role="tab" id="tab-overview" aria-selected="true" aria-controls="panel-overview" tabindex="0">
+          AI Decision Intelligence
+        </button>
+        <button role="tab" id="tab-stockouts" aria-selected="false" aria-controls="panel-stockouts" tabindex="-1">
+          Stockout Predictions
+        </button>
+        <button role="tab" id="tab-transfers" aria-selected="false" aria-controls="panel-transfers" tabindex="-1">
+          Smart Redistribution
+        </button>
+        <button role="tab" id="tab-expiry" aria-selected="false" aria-controls="panel-expiry" tabindex="-1">
+          Expiry Intelligence
+        </button>
+        <button role="tab" id="tab-procurement" aria-selected="false" aria-controls="panel-procurement" tabindex="-1">
+          Procurement Plan
+        </button>
+        <button role="tab" id="tab-custom" aria-selected="false" aria-controls="panel-custom" tabindex="-1">
+          Custom Data Import
+        </button>
+      </div>
+    </nav>
+
+    <section id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" class="tab-panel">
+      <div class="overview-split">
+        <div class="panel">
+          <h2>Supply Network Redistribution Map</h2>
+          <p class="panel-note">
+            Visualizes facility inventory health and prioritized inter-facility transfer corridors.
+          </p>
+          <svg
+            id="network-map"
+            class="network-svg"
+            viewBox="0 0 640 320"
+            role="img"
+            aria-label="Supply network map showing facilities and recommended medicine transfers"
+          ></svg>
+          <p id="network-map-summary" class="panel-note"></p>
+        </div>
+
+        <div class="panel">
+          <h2>AI Decision Intelligence Insights</h2>
+          <p class="panel-note">
+            Root-cause explanations of predicted shortages, affected facilities, and quantified actions.
+          </p>
+          <div id="insights-list" class="insights-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-stockouts" role="tabpanel" aria-labelledby="tab-stockouts" class="tab-panel hidden">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>Predictive Stockout Intelligence</h2>
+          <label class="filter-label" for="stockout-filter">Filter Severity:</label>
+          <select id="stockout-filter">
+            <option value="all">All Facilities &amp; Medicines</option>
+            <option value="critical">Critical Only</option>
+            <option value="high">High &amp; Critical</option>
+            <option value="moderate">Moderate &amp; Above</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <caption>Predicted daily consumption, days of supply, and stockout dates across facilities</caption>
+            <thead>
+              <tr>
+                <th scope="col">Facility</th>
+                <th scope="col">Medicine</th>
+                <th scope="col">Usable Stock</th>
+                <th scope="col">Daily Burn</th>
+                <th scope="col">Trend/Day</th>
+                <th scope="col">Days Left</th>
+                <th scope="col">95% Window</th>
+                <th scope="col">Severity</th>
+              </tr>
+            </thead>
+            <tbody id="stockouts-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-transfers" role="tabpanel" aria-labelledby="tab-transfers" class="tab-panel hidden">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>Smart Resource Redistribution Proposals</h2>
+          <button id="reset-proposals-btn" type="button" class="btn btn-secondary">
+            Reset Authorizations
+          </button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <caption>Constraint-verified transfer proposals matching surplus batches to deficit facilities</caption>
+            <thead>
+              <tr>
+                <th scope="col">Proposal</th>
+                <th scope="col">Medicine &amp; Batch</th>
+                <th scope="col">From &rarr; To</th>
+                <th scope="col">Qty</th>
+                <th scope="col">Distance / Transit</th>
+                <th scope="col">Target Coverage</th>
+                <th scope="col">Expiry Saved</th>
+                <th scope="col">Score</th>
+                <th scope="col">Status &amp; Action</th>
+              </tr>
+            </thead>
+            <tbody id="transfers-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-expiry" role="tabpanel" aria-labelledby="tab-expiry" class="tab-panel hidden">
+      <div class="panel">
+        <h2>Medicine Expiry Intelligence (FEFO Analysis)</h2>
+        <div class="table-wrap">
+          <table>
+            <caption>Lot-level expiry projections and recommended wastage mitigation actions</caption>
+            <thead>
+              <tr>
+                <th scope="col">Batch</th>
+                <th scope="col">Facility</th>
+                <th scope="col">Medicine</th>
+                <th scope="col">Batch Qty</th>
+                <th scope="col">Days to Expiry</th>
+                <th scope="col">Projected Waste</th>
+                <th scope="col">Waste Value</th>
+                <th scope="col">Recommended Action</th>
+              </tr>
+            </thead>
+            <tbody id="expiry-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-procurement" role="tabpanel" aria-labelledby="tab-procurement" class="tab-panel hidden">
+      <div class="panel">
+        <h2>Intelligent Procurement Planning</h2>
+        <div class="table-wrap">
+          <table>
+            <caption>Supplier purchase orders computed net of planned inter-facility transfers</caption>
+            <thead>
+              <tr>
+                <th scope="col">Facility</th>
+                <th scope="col">Medicine</th>
+                <th scope="col">Usable + Inbound</th>
+                <th scope="col">Reorder Point</th>
+                <th scope="col">Order Qty</th>
+                <th scope="col">Lead Time</th>
+                <th scope="col">Est. Cost</th>
+                <th scope="col">Urgency</th>
+                <th scope="col">Rationale</th>
+              </tr>
+            </thead>
+            <tbody id="procurement-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-custom" role="tabpanel" aria-labelledby="tab-custom" class="tab-panel hidden">
+      <div class="panel">
+        <h2>Custom Supply Scenario JSON Analyzer</h2>
+        <p class="panel-note">
+          Load the active scenario template, edit facilities, inventory batches, or consumption records,
+          and run MedChain AI validation and analysis.
+        </p>
+        <div class="custom-actions">
+          <button id="load-template-btn" type="button" class="btn btn-secondary">
+            Load Current Scenario JSON
+          </button>
+          <button id="run-custom-btn" type="button" class="btn btn-primary">
+            Validate &amp; Run Intelligence
+          </button>
+        </div>
+        <label for="custom-json-input" class="control-label">Scenario JSON Payload</label>
+        <textarea
+          id="custom-json-input"
+          rows="14"
+          spellcheck="false"
+          aria-describedby="custom-json-help"
+        ></textarea>
+        <p id="custom-json-help" class="panel-note">
+          All fields are strictly schema-validated (max 1 MiB, finite non-negative numbers, valid ISO dates).
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>MedChain AI — Built for Proactive Healthcare Supply Resilience &amp; Zero-Waste Medicine Distribution</p>
+  </footer>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
