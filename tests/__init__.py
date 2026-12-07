@@ -1,1 +1,1 @@
-"""Test suite for MedChain AI."""
+"""Test suite for MedPulse AI."""

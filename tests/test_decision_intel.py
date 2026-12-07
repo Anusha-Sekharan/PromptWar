@@ -5,9 +5,9 @@ from __future__ import annotations
 import os
 import unittest
 
-from medchain.data import build_challenge_baseline
-from medchain.engine.decision_intel import generate_executive_briefing
-from medchain.engine.pipeline import analyze_supply_network
+from medpulse.data import build_challenge_baseline
+from medpulse.engine.decision_intel import generate_executive_briefing
+from medpulse.engine.pipeline import analyze_supply_network
 
 
 class DecisionIntelTests(unittest.TestCase):

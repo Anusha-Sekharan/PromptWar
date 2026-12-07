@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MedChain AI — Predictive Medicine Supply Intelligence</title>
+  <title>MedPulse AI — Predictive Medicine Supply Intelligence</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
       <div class="brand">
         <span class="brand-badge" aria-hidden="true">M+</span>
         <div>
-          <h1>MedChain AI</h1>
+          <h1>MedPulse AI</h1>
           <p class="subtitle">Predictive Medicine Supply &amp; Redistribution Intelligence</p>
         </div>
       </div>
@@ -25,12 +25,28 @@
           <option value="challenge_baseline">Challenge Baseline (Facilities A, B, C)</option>
           <option value="metro_network">Metro Regional Healthcare Network</option>
         </select>
-        <label class="control-label" for="role-select">Operator Role</label>
-        <select id="role-select" aria-label="Operator authorization role">
-          <option value="pharmacist">Pharmacist (Approve/Execute)</option>
-          <option value="supply_director">Supply Director (Full Control)</option>
-          <option value="viewer">Viewer (Read-Only)</option>
-        </select>
+        <form id="auth-form" class="auth-form" aria-label="Operator Sign In">
+          <label class="control-label" for="operator-id-input">Operator ID</label>
+          <input
+            id="operator-id-input"
+            type="text"
+            autocomplete="username"
+            placeholder="e.g. pharm-1"
+            required
+          >
+          <label class="control-label" for="operator-password-input">Password</label>
+          <input
+            id="operator-password-input"
+            type="password"
+            autocomplete="current-password"
+            required
+          >
+          <button id="login-btn" type="submit" class="btn btn-primary btn-sm">Sign In</button>
+        </form>
+        <div id="session-bar" class="session-bar hidden" aria-label="Active Operator Session">
+          <span id="session-badge" class="badge badge-healthy"></span>
+          <button id="logout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
+        </div>
         <button id="export-report-btn" type="button" class="btn btn-secondary">
           Export Report JSON
         </button>
@@ -95,7 +111,7 @@
     </section>
 
     <nav aria-label="Intelligence Modules" class="tabs-nav">
-      <div role="tablist" aria-label="MedChain AI Intelligence Views" class="tablist">
+      <div role="tablist" aria-label="MedPulse AI Intelligence Views" class="tablist">
         <button role="tab" id="tab-overview" aria-selected="true" aria-controls="panel-overview" tabindex="0">
           AI Decision Intelligence
         </button>
@@ -188,10 +204,11 @@
       <div class="panel">
         <div class="panel-header">
           <h2>Smart Resource Redistribution Proposals</h2>
-          <button id="reset-proposals-btn" type="button" class="btn btn-secondary">
+          <button id="reset-proposals-btn" type="button" class="btn btn-secondary" disabled>
             Reset Authorizations
           </button>
         </div>
+        <p id="auth-permission-note" class="panel-note"></p>
         <div class="table-wrap">
           <table>
             <caption>Constraint-verified transfer proposals matching surplus batches to deficit facilities</caption>
@@ -210,6 +227,30 @@
             </thead>
             <tbody id="transfers-tbody"></tbody>
           </table>
+        </div>
+        <div id="audit-section" class="audit-section hidden">
+          <div class="panel-header">
+            <h3>Proposal Authorization Audit Log</h3>
+            <button id="refresh-audit-btn" type="button" class="btn btn-secondary btn-sm">
+              Refresh Audit Log
+            </button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <caption>Timestamped proposal lifecycle transitions and resets with request IDs</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Timestamp (UTC)</th>
+                  <th scope="col">Request ID</th>
+                  <th scope="col">Operator (Role)</th>
+                  <th scope="col">Proposal</th>
+                  <th scope="col">Transition</th>
+                  <th scope="col">Scenario Key</th>
+                </tr>
+              </thead>
+              <tbody id="audit-tbody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
@@ -268,7 +309,7 @@
         <h2>Custom Supply Scenario JSON Analyzer</h2>
         <p class="panel-note">
           Load the active scenario template, edit facilities, inventory batches, or consumption records,
-          and run MedChain AI validation and analysis.
+          and run MedPulse AI validation and analysis.
         </p>
         <div class="custom-actions">
           <button id="load-template-btn" type="button" class="btn btn-secondary">
@@ -293,7 +334,7 @@
   </main>
 
   <footer class="site-footer">
-    <p>MedChain AI — Built for Proactive Healthcare Supply Resilience &amp; Zero-Waste Medicine Distribution</p>
+    <p>MedPulse AI — Built for Proactive Healthcare Supply Resilience &amp; Zero-Waste Medicine Distribution</p>
   </footer>
 
   <script type="module" src="/app.js"></script>

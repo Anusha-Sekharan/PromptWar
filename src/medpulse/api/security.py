@@ -10,8 +10,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from medchain.config import SupplyChainConfig
-from medchain.domain import (
+from medpulse.config import SupplyChainConfig
+from medpulse.domain import (
     ConsumptionRecord,
     Facility,
     InventoryBatch,
@@ -142,9 +142,7 @@ def _require_int(
 def _require_list(payload: dict[str, Any], key: str) -> list[Any]:
     seq = payload.get(key)
     if not isinstance(seq, list) or len(seq) > MAX_LIST_ITEMS:
-        raise InputValidationError(
-            f"Field '{key}' must be a list with <= {MAX_LIST_ITEMS} items."
-        )
+        raise InputValidationError(f"Field '{key}' must be a list with <= {MAX_LIST_ITEMS} items.")
     return seq
 
 
@@ -154,9 +152,7 @@ def _parse_iso_date(raw: Any, field_name: str) -> date:
     try:
         return date.fromisoformat(raw.strip())
     except ValueError as exc:
-        raise InputValidationError(
-            f"Field '{field_name}' is not a valid YYYY-MM-DD date."
-        ) from exc
+        raise InputValidationError(f"Field '{field_name}' is not a valid YYYY-MM-DD date.") from exc
 
 
 def validate_config_overrides(payload: Any) -> SupplyChainConfig:
@@ -234,9 +230,7 @@ def _parse_facilities(raw_facilities: list[Any]) -> tuple[tuple[Facility, ...], 
                 name=_require_str(item, "name"),
                 facility_type=_require_str(item, "facility_type"),
                 region=_require_str(item, "region"),
-                latitude=_require_finite_float(
-                    item, "latitude", min_value=-90.0, max_value=90.0
-                ),
+                latitude=_require_finite_float(item, "latitude", min_value=-90.0, max_value=90.0),
                 longitude=_require_finite_float(
                     item, "longitude", min_value=-180.0, max_value=180.0
                 ),

@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
-from medchain.config import SupplyChainConfig
-from medchain.domain import (
+from medpulse.config import SupplyChainConfig
+from medpulse.domain import (
     DecisionInsight,
     ExpiryRisk,
     Facility,
@@ -18,16 +18,16 @@ from medchain.domain import (
     SupplyScenario,
     TransferProposal,
 )
-from medchain.engine.decision_intel import build_decision_insights, generate_executive_briefing
-from medchain.engine.expiry import analyze_expiry_risks
-from medchain.engine.forecasting import predict_stockouts
-from medchain.engine.procurement import generate_procurement_plan
-from medchain.engine.redistribution import generate_redistribution_plan
+from medpulse.engine.decision_intel import build_decision_insights, generate_executive_briefing
+from medpulse.engine.expiry import analyze_expiry_risks
+from medpulse.engine.forecasting import predict_stockouts
+from medpulse.engine.procurement import generate_procurement_plan
+from medpulse.engine.redistribution import generate_redistribution_plan
 
 
 @dataclass(frozen=True, slots=True)
 class SupplyIntelligenceReport:
-    """Complete analytical report produced by running all 5 MedChain AI engines."""
+    """Complete analytical report produced by running all 5 MedPulse AI engines."""
 
     scenario: SupplyScenario
     config: SupplyChainConfig
@@ -47,9 +47,7 @@ class SupplyIntelligenceReport:
             "stockout_predictions": [p.to_dict() for p in self.stockout_predictions],
             "expiry_risks": [r.to_dict() for r in self.expiry_risks],
             "transfer_proposals": [t.to_dict() for t in self.transfer_proposals],
-            "procurement_recommendations": [
-                p.to_dict() for p in self.procurement_recommendations
-            ],
+            "procurement_recommendations": [p.to_dict() for p in self.procurement_recommendations],
             "decision_insights": [d.to_dict() for d in self.decision_insights],
         }
 
@@ -61,7 +59,7 @@ def analyze_supply_network(
     proposal_statuses: dict[str, ProposalStatus] | None = None,
     include_llm_briefing: bool = False,
 ) -> SupplyIntelligenceReport:
-    """Run all five MedChain AI intelligence modules over a SupplyScenario."""
+    """Run all five MedPulse AI intelligence modules over a SupplyScenario."""
     cfg = config or SupplyChainConfig()
     facilities_map: dict[str, Facility] = {f.facility_id: f for f in scenario.facilities}
     medicines_map: dict[str, MedicineSpec] = {m.medicine_id: m for m in scenario.medicines}
@@ -97,8 +95,7 @@ def analyze_supply_network(
 
     if proposal_statuses:
         transfers = [
-            replace(t, status=proposal_statuses.get(t.proposal_id, t.status))
-            for t in transfers
+            replace(t, status=proposal_statuses.get(t.proposal_id, t.status)) for t in transfers
         ]
 
     # 4. Intelligent Procurement Planning (credits authorized transfers cleanly)

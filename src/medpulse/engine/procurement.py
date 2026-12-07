@@ -14,8 +14,8 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 
-from medchain.config import SupplyChainConfig
-from medchain.domain import (
+from medpulse.config import SupplyChainConfig
+from medpulse.domain import (
     MedicineSpec,
     ProcurementRecommendation,
     ProposalStatus,

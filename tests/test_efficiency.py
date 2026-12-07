@@ -7,14 +7,14 @@ import tracemalloc
 import unittest
 from datetime import date, timedelta
 
-from medchain.domain import (
+from medpulse.domain import (
     ConsumptionRecord,
     Facility,
     InventoryBatch,
     MedicineSpec,
     SupplyScenario,
 )
-from medchain.engine import analyze_supply_network
+from medpulse.engine import analyze_supply_network
 
 
 def _build_synthetic_network(num_facilities: int, num_medicines: int) -> SupplyScenario:

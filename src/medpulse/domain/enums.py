@@ -1,4 +1,4 @@
-"""Domain enumerations for MedChain AI."""
+"""Domain enumerations for MedPulse AI."""
 
 from __future__ import annotations
 

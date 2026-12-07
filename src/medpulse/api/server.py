@@ -6,9 +6,12 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
+import secrets
 import tempfile
 import threading
 from collections import OrderedDict
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,17 +19,27 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from medchain.api.auth import (
+from medpulse.api.auth import (
+    DEFAULT_TOKEN_TTL_SECONDS,
     PRIVILEGED_ROLES,
     AuthenticationError,
     AuthorizationError,
+    OperatorRegistry,
     OperatorRole,
+    Permission,
+    ReplayDetectedError,
+    TokenReplayGuard,
     authorize_operator,
-    generate_signing_secret,
+    extract_bearer_token,
+    get_role_permissions,
+    has_permission,
     issue_session_token,
+    resolve_operator_registry,
+    resolve_signing_secret,
     verify_same_origin,
+    verify_session_token,
 )
-from medchain.api.security import (
+from medpulse.api.security import (
     MAX_REQUEST_BODY_BYTES,
     SECURITY_HEADERS,
     InputValidationError,
@@ -36,18 +49,25 @@ from medchain.api.security import (
     validate_config_overrides,
     validate_proposal_action,
 )
-from medchain.config import SupplyChainConfig
-from medchain.data import get_scenario, list_scenarios
-from medchain.domain import ProposalStatus, SupplyScenario, TransferProposal
-from medchain.engine import analyze_supply_network
+from medpulse.config import SupplyChainConfig
+from medpulse.data import get_scenario, list_scenarios
+from medpulse.domain import ProposalStatus, SupplyScenario, TransferProposal
+from medpulse.engine import analyze_supply_network
 
 WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 VALID_STATUS_TRANSITIONS: dict[ProposalStatus, frozenset[ProposalStatus]] = {
     ProposalStatus.PENDING: frozenset({ProposalStatus.APPROVED, ProposalStatus.REJECTED}),
     ProposalStatus.APPROVED: frozenset({ProposalStatus.EXECUTED, ProposalStatus.REJECTED}),
     ProposalStatus.REJECTED: frozenset(),
     ProposalStatus.EXECUTED: frozenset(),
+}
+
+ACTION_PERMISSIONS: dict[ProposalStatus, Permission] = {
+    ProposalStatus.APPROVED: Permission.PROPOSAL_APPROVE,
+    ProposalStatus.EXECUTED: Permission.PROPOSAL_EXECUTE,
+    ProposalStatus.REJECTED: Permission.PROPOSAL_REJECT,
 }
 
 
@@ -57,6 +77,12 @@ class ProposalNotFoundError(LookupError):
 
 class InvalidTransitionError(ValueError):
     """Raised when a proposal transition violates the lifecycle FSM (HTTP 409)."""
+
+
+class MedPulseHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer carrying non-production ephemeral dev credentials if generated."""
+
+    dev_credentials: dict[str, tuple[OperatorRole, str]] = {}
 
 
 def compute_scenario_key(scenario: SupplyScenario, config: SupplyChainConfig) -> str:
@@ -85,12 +111,18 @@ class NetworkStateStore:
         max_proposals: int = 5000,
         max_audit_entries: int = 5000,
         signing_secret: bytes | None = None,
+        operator_registry: OperatorRegistry | None = None,
+        replay_guard: TokenReplayGuard | None = None,
     ) -> None:
         self._lock = threading.Lock()
         self._state_file = state_file
         self._max_proposals = max_proposals
         self._max_audit_entries = max_audit_entries
-        self.signing_secret = signing_secret or generate_signing_secret()
+        self.signing_secret = signing_secret or resolve_signing_secret()
+        self.operator_registry = (
+            operator_registry if operator_registry is not None else OperatorRegistry()
+        )
+        self.replay_guard = replay_guard if replay_guard is not None else TokenReplayGuard()
         self._statuses: OrderedDict[tuple[str, str], ProposalStatus] = OrderedDict()
         self._audit_log: list[dict[str, str]] = []
         if self._state_file is not None and self._state_file.exists():
@@ -154,9 +186,7 @@ class NetworkStateStore:
     def get_statuses_for_scenario(self, scenario_key: str) -> dict[str, ProposalStatus]:
         """Return stored statuses keyed by proposal_id for `scenario_key`."""
         with self._lock:
-            return {
-                pid: st for (sk, pid), st in self._statuses.items() if sk == scenario_key
-            }
+            return {pid: st for (sk, pid), st in self._statuses.items() if sk == scenario_key}
 
     def transition_proposal(
         self,
@@ -166,8 +196,10 @@ class NetworkStateStore:
         *,
         operator_id: str,
         role: str,
+        request_id: str | None = None,
     ) -> ProposalStatus:
-        """Validate existence and FSM rules before updating proposal status and audit log."""
+        """Atomically validate FSM rules, update status, and append audit entry."""
+        req_id = request_id or f"req-{secrets.token_hex(12)}"
         with self._lock:
             composite = (scenario_key, proposal_id)
             if composite not in self._statuses:
@@ -176,6 +208,11 @@ class NetworkStateStore:
                 )
 
             current = self._statuses[composite]
+            if current == ProposalStatus.EXECUTED and target_status == ProposalStatus.EXECUTED:
+                raise InvalidTransitionError(
+                    f"Proposal '{proposal_id}' is already executed; duplicate execution blocked."
+                )
+
             allowed = VALID_STATUS_TRANSITIONS.get(current, frozenset())
             if target_status not in allowed:
                 raise InvalidTransitionError(
@@ -186,7 +223,9 @@ class NetworkStateStore:
             self._statuses.move_to_end(composite)
             self._audit_log.append(
                 {
+                    "event": "proposal_transition",
                     "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "request_id": req_id,
                     "operator_id": operator_id,
                     "role": role,
                     "scenario_key": scenario_key,
@@ -199,14 +238,17 @@ class NetworkStateStore:
             self._persist_locked()
             return target_status
 
-    def reset(self, *, operator_id: str, role: str) -> None:
+    def reset(self, *, operator_id: str, role: str, request_id: str | None = None) -> None:
         """Reset all tracked proposal statuses to pending and record audit event."""
+        req_id = request_id or f"req-{secrets.token_hex(12)}"
         with self._lock:
             for composite in list(self._statuses.keys()):
                 self._statuses[composite] = ProposalStatus.PENDING
             self._audit_log.append(
                 {
+                    "event": "proposal_reset",
                     "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "request_id": req_id,
                     "operator_id": operator_id,
                     "role": role,
                     "scenario_key": "*",
@@ -224,8 +266,30 @@ class NetworkStateStore:
             return list(self._audit_log)
 
 
+def _resolve_request_id(headers: Mapping[str, str]) -> str:
+    normalized = {k.lower(): v for k, v in headers.items()}
+    candidate = normalized.get("x-request-id", "").strip()
+    if candidate and _REQUEST_ID_RE.match(candidate):
+        return candidate
+    return f"req-{secrets.token_hex(12)}"
+
+
+def _enforce_optional_nonce(
+    headers: Mapping[str, str],
+    scope: str,
+    replay_guard: TokenReplayGuard,
+) -> None:
+    normalized = {k.lower(): v for k, v in headers.items()}
+    nonce = normalized.get("x-request-nonce", "").strip()
+    if nonce:
+        replay_guard.consume_nonce(scope, nonce)
+
+
 def _json_response(
-    status: HTTPStatus, payload: dict[str, Any]
+    status: HTTPStatus,
+    payload: dict[str, Any],
+    *,
+    request_id: str | None = None,
 ) -> tuple[HTTPStatus, dict[str, str], bytes]:
     body = json.dumps(payload).encode("utf-8")
     headers = {
@@ -234,6 +298,8 @@ def _json_response(
         "Cache-Control": "no-store",
         **SECURITY_HEADERS,
     }
+    if request_id:
+        headers["X-Request-Id"] = request_id
     return status, headers, body
 
 
@@ -271,31 +337,39 @@ def _run_and_register(
 
 def _handle_get(
     raw_path: str,
-    headers: dict[str, str],
+    headers: Mapping[str, str],
     state_store: NetworkStateStore,
     web_root: Path,
+    request_id: str,
 ) -> tuple[HTTPStatus, dict[str, str], bytes]:
     parsed = urlparse(raw_path)
     path = parsed.path
 
     if path == "/api/health":
-        return _json_response(HTTPStatus.OK, {"status": "ok", "service": "medchain-ai"})
+        return _json_response(
+            HTTPStatus.OK, {"status": "ok", "service": "medpulse-ai"}, request_id=request_id
+        )
     if path == "/api/scenarios":
-        return _json_response(HTTPStatus.OK, {"scenarios": list_scenarios()})
+        return _json_response(HTTPStatus.OK, {"scenarios": list_scenarios()}, request_id=request_id)
     if path == "/api/proposals/audit":
         try:
             authorize_operator(
                 headers,
                 state_store.signing_secret,
-                allowed_roles=frozenset(
-                    {OperatorRole.VIEWER, OperatorRole.PHARMACIST, OperatorRole.SUPPLY_DIRECTOR}
-                ),
+                required_permission=Permission.AUDIT_READ,
+                replay_guard=state_store.replay_guard,
             )
         except AuthenticationError as exc:
-            return _json_response(HTTPStatus.UNAUTHORIZED, {"error": str(exc)})
+            return _json_response(
+                HTTPStatus.UNAUTHORIZED, {"error": str(exc)}, request_id=request_id
+            )
         except AuthorizationError as exc:
-            return _json_response(HTTPStatus.FORBIDDEN, {"error": str(exc)})
-        return _json_response(HTTPStatus.OK, {"audit_log": state_store.get_audit_log()})
+            return _json_response(HTTPStatus.FORBIDDEN, {"error": str(exc)}, request_id=request_id)
+        return _json_response(
+            HTTPStatus.OK,
+            {"audit_log": state_store.get_audit_log(), "request_id": request_id},
+            request_id=request_id,
+        )
 
     if path == "/api/analyze":
         params = parse_qs(parsed.query)
@@ -304,14 +378,18 @@ def _handle_get(
             scenario = get_scenario(scenario_id)
         except KeyError:
             return _json_response(
-                HTTPStatus.NOT_FOUND, {"error": f"Unknown scenario '{scenario_id}'."}
+                HTTPStatus.NOT_FOUND,
+                {"error": f"Unknown scenario '{scenario_id}'."},
+                request_id=request_id,
             )
         payload = _run_and_register(scenario, SupplyChainConfig(), state_store)
-        return _json_response(HTTPStatus.OK, payload)
+        return _json_response(HTTPStatus.OK, payload, request_id=request_id)
 
     static_file = safe_static_path(web_root, path)
     if static_file is None:
-        return _json_response(HTTPStatus.NOT_FOUND, {"error": "Resource not found."})
+        return _json_response(
+            HTTPStatus.NOT_FOUND, {"error": "Resource not found."}, request_id=request_id
+        )
 
     mime_type, _ = mimetypes.guess_type(str(static_file))
     content_type = mime_type or "application/octet-stream"
@@ -323,6 +401,7 @@ def _handle_get(
         "Content-Type": content_type,
         "Content-Length": str(len(data)),
         "Cache-Control": "public, max-age=300",
+        "X-Request-Id": request_id,
         **SECURITY_HEADERS,
     }
     return HTTPStatus.OK, resp_headers, data
@@ -330,9 +409,10 @@ def _handle_get(
 
 def _handle_post(
     raw_path: str,
-    headers: dict[str, str],
+    headers: Mapping[str, str],
     body_bytes: bytes,
     state_store: NetworkStateStore,
+    request_id: str,
 ) -> tuple[HTTPStatus, dict[str, str], bytes]:
     path = urlparse(raw_path).path
     try:
@@ -343,24 +423,51 @@ def _handle_post(
             return _json_response(
                 HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
                 {"error": "Content-Type must be application/json."},
+                request_id=request_id,
             )
         body = _parse_json_bytes(body_bytes)
 
         if path == "/api/auth/session":
             if not isinstance(body, dict):
                 raise InputValidationError("Request payload must be a JSON object.")
-            operator_id = body.get("operator_id", "duty-pharmacist")
-            role_raw = body.get("role", OperatorRole.PHARMACIST.value)
-            if not isinstance(operator_id, str) or not isinstance(role_raw, str):
-                raise InputValidationError("operator_id and role must be strings.")
-            try:
-                role = OperatorRole(role_raw.strip().lower())
-            except ValueError as exc:
-                raise InputValidationError("Invalid operator role.") from exc
-            token = issue_session_token(operator_id, role, state_store.signing_secret)
+            if "role" in body:
+                raise AuthorizationError(
+                    "Client-controlled role assignment is prohibited; roles are server-assigned."
+                )
+            operator_id = body.get("operator_id")
+            credential = body.get("password")
+            if not isinstance(operator_id, str) or not operator_id.strip():
+                raise InputValidationError("Field 'operator_id' must be a non-empty string.")
+            if not isinstance(credential, str) or not credential:
+                raise AuthenticationError("Valid operator credentials are required.")
+
+            record = state_store.operator_registry.authenticate(operator_id, credential)
+            token = issue_session_token(record.operator_id, record.role, state_store.signing_secret)
+            perms = sorted(perm.value for perm in get_role_permissions(record.role))
             return _json_response(
                 HTTPStatus.OK,
-                {"token": token, "operator_id": operator_id.strip(), "role": role.value},
+                {
+                    "token": token,
+                    "operator_id": record.operator_id,
+                    "display_name": record.display_name,
+                    "role": record.role.value,
+                    "permissions": perms,
+                    "expires_in": DEFAULT_TOKEN_TTL_SECONDS,
+                    "request_id": request_id,
+                },
+                request_id=request_id,
+            )
+
+        if path == "/api/auth/logout":
+            token = extract_bearer_token(headers)
+            claims = verify_session_token(
+                token, state_store.signing_secret, replay_guard=state_store.replay_guard
+            )
+            state_store.replay_guard.revoke_token(claims.token_id, claims.expires_at)
+            return _json_response(
+                HTTPStatus.OK,
+                {"revoked": True, "operator_id": claims.operator_id, "request_id": request_id},
+                request_id=request_id,
             )
 
         if path == "/api/analyze":
@@ -378,7 +485,7 @@ def _handle_post(
                 raise InputValidationError(f"Unknown scenario_id '{scenario_id}'.") from exc
             config = validate_config_overrides(body.get("config"))
             payload = _run_and_register(scenario, config, state_store, include_llm=include_llm)
-            return _json_response(HTTPStatus.OK, payload)
+            return _json_response(HTTPStatus.OK, payload, request_id=request_id)
 
         if path == "/api/analyze-custom":
             if not isinstance(body, dict):
@@ -386,19 +493,35 @@ def _handle_post(
             scenario = parse_custom_scenario(body.get("scenario"))
             config = validate_config_overrides(body.get("config"))
             payload = _run_and_register(scenario, config, state_store)
-            return _json_response(HTTPStatus.OK, payload)
+            return _json_response(HTTPStatus.OK, payload, request_id=request_id)
 
         if path == "/api/proposals/action":
-            claims = authorize_operator(
-                headers, state_store.signing_secret, allowed_roles=PRIVILEGED_ROLES
+            token = extract_bearer_token(headers)
+            claims = verify_session_token(
+                token, state_store.signing_secret, replay_guard=state_store.replay_guard
             )
             scenario_key, proposal_id, new_status = validate_proposal_action(body)
+            required_perm = ACTION_PERMISSIONS.get(new_status)
+            if required_perm is not None:
+                if not has_permission(claims.role, required_perm):
+                    raise AuthorizationError(
+                        f"Role '{claims.role.value}' lacks permission '{required_perm.value}'."
+                    )
+            elif claims.role not in PRIVILEGED_ROLES:
+                raise AuthorizationError(
+                    f"Role '{claims.role.value}' is not authorized for this operation."
+                )
+
+            _enforce_optional_nonce(
+                headers, f"{claims.operator_id}:proposal_action", state_store.replay_guard
+            )
             updated = state_store.transition_proposal(
                 scenario_key,
                 proposal_id,
                 new_status,
                 operator_id=claims.operator_id,
                 role=claims.role.value,
+                request_id=request_id,
             )
             return _json_response(
                 HTTPStatus.OK,
@@ -407,29 +530,46 @@ def _handle_post(
                     "proposal_id": proposal_id,
                     "status": updated.value,
                     "operator_id": claims.operator_id,
+                    "role": claims.role.value,
+                    "request_id": request_id,
                 },
+                request_id=request_id,
             )
 
         if path == "/api/proposals/reset":
             claims = authorize_operator(
-                headers, state_store.signing_secret, allowed_roles=PRIVILEGED_ROLES
+                headers,
+                state_store.signing_secret,
+                required_permission=Permission.PROPOSAL_RESET,
+                replay_guard=state_store.replay_guard,
             )
-            state_store.reset(operator_id=claims.operator_id, role=claims.role.value)
+            _enforce_optional_nonce(
+                headers, f"{claims.operator_id}:proposal_reset", state_store.replay_guard
+            )
+            state_store.reset(
+                operator_id=claims.operator_id,
+                role=claims.role.value,
+                request_id=request_id,
+            )
             return _json_response(
-                HTTPStatus.OK, {"reset": True, "operator_id": claims.operator_id}
+                HTTPStatus.OK,
+                {"reset": True, "operator_id": claims.operator_id, "request_id": request_id},
+                request_id=request_id,
             )
 
-        return _json_response(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."})
+        return _json_response(
+            HTTPStatus.NOT_FOUND, {"error": "Endpoint not found."}, request_id=request_id
+        )
     except AuthenticationError as exc:
-        return _json_response(HTTPStatus.UNAUTHORIZED, {"error": str(exc)})
+        return _json_response(HTTPStatus.UNAUTHORIZED, {"error": str(exc)}, request_id=request_id)
     except AuthorizationError as exc:
-        return _json_response(HTTPStatus.FORBIDDEN, {"error": str(exc)})
+        return _json_response(HTTPStatus.FORBIDDEN, {"error": str(exc)}, request_id=request_id)
     except ProposalNotFoundError as exc:
-        return _json_response(HTTPStatus.NOT_FOUND, {"error": str(exc)})
-    except InvalidTransitionError as exc:
-        return _json_response(HTTPStatus.CONFLICT, {"error": str(exc)})
+        return _json_response(HTTPStatus.NOT_FOUND, {"error": str(exc)}, request_id=request_id)
+    except (InvalidTransitionError, ReplayDetectedError) as exc:
+        return _json_response(HTTPStatus.CONFLICT, {"error": str(exc)}, request_id=request_id)
     except (InputValidationError, ValueError) as exc:
-        return _json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        return _json_response(HTTPStatus.BAD_REQUEST, {"error": str(exc)}, request_id=request_id)
 
 
 def dispatch_request(
@@ -438,23 +578,27 @@ def dispatch_request(
     body_bytes: bytes,
     state_store: NetworkStateStore,
     *,
-    headers: dict[str, str] | None = None,
+    headers: Mapping[str, str] | None = None,
     web_root: Path = WEB_ROOT,
     rate_limiter: SlidingWindowRateLimiter | None = None,
     client_ip: str = "127.0.0.1",
 ) -> tuple[HTTPStatus, dict[str, str], bytes]:
     """Route an HTTP request purely in-memory and return (status, headers, body)."""
+    req_headers = headers or {}
+    request_id = _resolve_request_id(req_headers)
     if rate_limiter is not None and not rate_limiter.allow(client_ip):
         return _json_response(
             HTTPStatus.TOO_MANY_REQUESTS,
             {"error": "Rate limit exceeded. Please retry shortly."},
+            request_id=request_id,
         )
-    req_headers = headers or {}
     if method == "GET":
-        return _handle_get(raw_path, req_headers, state_store, web_root)
+        return _handle_get(raw_path, req_headers, state_store, web_root, request_id)
     if method == "POST":
-        return _handle_post(raw_path, req_headers, body_bytes, state_store)
-    return _json_response(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "Method not allowed."})
+        return _handle_post(raw_path, req_headers, body_bytes, state_store, request_id)
+    return _json_response(
+        HTTPStatus.METHOD_NOT_ALLOWED, {"error": "Method not allowed."}, request_id=request_id
+    )
 
 
 def create_handler_class(
@@ -465,22 +609,16 @@ def create_handler_class(
 
     limiter = rate_limiter or SlidingWindowRateLimiter()
 
-    class MedChainRequestHandler(BaseHTTPRequestHandler):
+    class MedPulseRequestHandler(BaseHTTPRequestHandler):
         """REST API & static UI adapter delegating to `dispatch_request`."""
 
-        server_version = "MedChainAI/1.0"
+        server_version = "MedPulseAI/1.0"
         timeout = 10.0
-
-        def setup(self) -> None:
-            self.connection.settimeout(self.timeout)
-            super().setup()
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
-        def _write_response(
-            self, status: HTTPStatus, headers: dict[str, str], body: bytes
-        ) -> None:
+        def _write_response(self, status: HTTPStatus, headers: dict[str, str], body: bytes) -> None:
             self.send_response(status)
             for key, value in headers.items():
                 self.send_header(key, value)
@@ -531,25 +669,39 @@ def create_handler_class(
             )
             self._write_response(status, headers, body)
 
-    return MedChainRequestHandler
+    return MedPulseRequestHandler
 
 
 def create_server(
     host: str = "127.0.0.1",
     port: int = 8000,
     state_file: Path | None = None,
-) -> ThreadingHTTPServer:
-    """Create a configured ThreadingHTTPServer ready to serve API and dashboard."""
+    *,
+    operator_registry: OperatorRegistry | None = None,
+    signing_secret: bytes | None = None,
+) -> MedPulseHTTPServer:
+    """Create a configured MedPulseHTTPServer ready to serve API and dashboard."""
     resolved_state = state_file
     if resolved_state is None:
-        env_state = os.environ.get("MEDCHAIN_STATE_FILE", "").strip()
+        env_state = os.environ.get("MEDPULSE_STATE_FILE", "").strip()
         if env_state:
             resolved_state = Path(env_state)
         else:
-            resolved_state = Path(tempfile.gettempdir()) / "medchain_state.json"
+            resolved_state = Path(tempfile.gettempdir()) / "medpulse_state.json"
 
-    env_secret = os.environ.get("MEDCHAIN_API_SECRET", "").strip()
-    secret_bytes = hashlib.sha256(env_secret.encode("utf-8")).digest() if env_secret else None
-    store = NetworkStateStore(state_file=resolved_state, signing_secret=secret_bytes)
+    secret_bytes = signing_secret if signing_secret is not None else resolve_signing_secret()
+    if operator_registry is not None:
+        registry = operator_registry
+        dev_creds: dict[str, tuple[OperatorRole, str]] = {}
+    else:
+        registry, dev_creds = resolve_operator_registry()
+
+    store = NetworkStateStore(
+        state_file=resolved_state,
+        signing_secret=secret_bytes,
+        operator_registry=registry,
+    )
     handler_cls = create_handler_class(store)
-    return ThreadingHTTPServer((host, port), handler_cls)
+    server = MedPulseHTTPServer((host, port), handler_cls)
+    server.dev_credentials = dev_creds
+    return server

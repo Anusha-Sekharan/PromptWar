@@ -1,4 +1,4 @@
-"""Centralized, validated configuration for MedChain AI supply-chain engines."""
+"""Centralized, validated configuration for MedPulse AI supply-chain engines."""
 
 from __future__ import annotations
 

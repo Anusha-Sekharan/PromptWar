@@ -11,8 +11,8 @@ from __future__ import annotations
 import math
 from datetime import date, timedelta
 
-from medchain.config import SupplyChainConfig
-from medchain.domain import (
+from medpulse.config import SupplyChainConfig
+from medpulse.domain import (
     ConsumptionRecord,
     InventoryBatch,
     RiskSeverity,
@@ -151,9 +151,7 @@ def predict_stockouts(
             low_demand = max(0.05 * predicted_demand, predicted_demand - margin)
             confidence_interval = (usable / high_demand, usable / low_demand)
 
-        severity = classify_stockout_severity(
-            days_until_stockout, usable, predicted_demand, config
-        )
+        severity = classify_stockout_severity(days_until_stockout, usable, predicted_demand, config)
 
         predictions.append(
             StockoutPrediction(

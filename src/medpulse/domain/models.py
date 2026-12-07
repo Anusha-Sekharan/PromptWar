@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from medchain.domain.enums import (
+from medpulse.domain.enums import (
     ExpiryMitigationAction,
     ProposalStatus,
     RiskSeverity,

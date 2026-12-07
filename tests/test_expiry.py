@@ -5,16 +5,16 @@ from __future__ import annotations
 import unittest
 from datetime import date, timedelta
 
-from medchain.config import SupplyChainConfig
-from medchain.domain import (
+from medpulse.config import SupplyChainConfig
+from medpulse.domain import (
     ConsumptionRecord,
     ExpiryMitigationAction,
     InventoryBatch,
     MedicineSpec,
     RiskSeverity,
 )
-from medchain.engine.expiry import analyze_expiry_risks
-from medchain.engine.forecasting import predict_stockouts
+from medpulse.engine.expiry import analyze_expiry_risks
+from medpulse.engine.forecasting import predict_stockouts
 
 
 class ExpiryTests(unittest.TestCase):
@@ -29,8 +29,7 @@ class ExpiryTests(unittest.TestCase):
         records = (ConsumptionRecord("FAC-B", "MED-X", (2.0,) * 10),)
         cfg = SupplyChainConfig()
         preds = {
-            (p.facility_id, p.medicine_id): p
-            for p in predict_stockouts(batches, records, ref, cfg)
+            (p.facility_id, p.medicine_id): p for p in predict_stockouts(batches, records, ref, cfg)
         }
 
         risks = analyze_expiry_risks(batches, meds, preds, ref, cfg)

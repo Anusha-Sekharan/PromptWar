@@ -15,7 +15,7 @@ build/
 .venv/
 venv/
 env/
-.medchain_state*
+.medpulse_state*
 *.db
 
 # IDE and OS

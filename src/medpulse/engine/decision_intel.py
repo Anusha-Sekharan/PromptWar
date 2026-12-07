@@ -19,7 +19,7 @@ import urllib.request
 from collections import defaultdict
 from typing import Any
 
-from medchain.domain import (
+from medpulse.domain import (
     DecisionInsight,
     ExpiryRisk,
     Facility,
@@ -94,14 +94,10 @@ def _build_stockout_insight(
 
         new_dos = inbound_proposals[-1].target_days_of_supply_after_transfer
         new_dos_str = f"{new_dos:.1f}" if new_dos is not None else "extended"
-        actions.append(
-            f"Approve inter-facility transfer of {total_in} {unit} from {donors_desc}."
-        )
+        actions.append(f"Approve inter-facility transfer of {total_in} {unit} from {donors_desc}.")
         impact_msg = f"Extends {fac_name} coverage from {dos_str} days to {new_dos_str} days"
         if rescued > 0:
-            impact_msg += (
-                f" and prevents expiry of {rescued} {unit} (${saved_usd:.2f} value saved)"
-            )
+            impact_msg += f" and prevents expiry of {rescued} {unit} (${saved_usd:.2f} value saved)"
         impacts.append(impact_msg + ".")
 
     if proc_rec is not None:
@@ -263,10 +259,7 @@ def generate_executive_briefing(summary: dict[str, Any], insights: list[Decision
         + json.dumps({"summary": summary, "top_insights": top_insights})
     )
     payload = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        "gemini-2.0-flash:generateContent"
-    )
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
     req = urllib.request.Request(
         url,
         data=payload,

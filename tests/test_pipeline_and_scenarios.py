@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import unittest
 
-from medchain.data import build_challenge_baseline, build_metro_network
-from medchain.domain import RiskSeverity
-from medchain.engine import analyze_supply_network
+from medpulse.data import build_challenge_baseline, build_metro_network
+from medpulse.domain import RiskSeverity
+from medpulse.engine import analyze_supply_network
 
 
 class ScenarioEndToEndTests(unittest.TestCase):

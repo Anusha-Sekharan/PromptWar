@@ -167,17 +167,41 @@ h2 {
 
 select,
 textarea,
+input[type="text"],
+input[type="password"],
 input[type="range"] {
   font: inherit;
 }
 
 select,
-textarea {
+textarea,
+input[type="text"],
+input[type="password"] {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0.45rem 0.65rem;
+}
+
+.auth-form,
+.session-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.auth-form input[type="text"],
+.auth-form input[type="password"] {
+  width: 8.5rem;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.85rem;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 textarea {
@@ -506,6 +530,12 @@ th {
   flex-wrap: wrap;
   gap: 0.6rem;
   margin-bottom: 0.8rem;
+}
+
+.audit-section {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
 }
 
 .site-footer {

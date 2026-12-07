@@ -1,5 +1,5 @@
 /**
- * Safe DOM rendering helpers for MedChain AI (strict textContent, zero HTML sinks).
+ * Safe DOM rendering helpers for MedPulse AI (strict textContent, zero HTML sinks).
  */
 
 export function el(tag, className = "", text = "") {
@@ -203,7 +203,7 @@ export function renderStockouts(tbody, report, filter) {
   }
 }
 
-export function renderTransfers(tbody, report, onAction) {
+export function renderTransfers(tbody, report, onAction, permissions = new Set()) {
   const { facMap, medMap } = buildLookupMaps(report);
   tbody.replaceChildren();
   if (!report.transfer_proposals.length) {
@@ -232,14 +232,14 @@ export function renderTransfers(tbody, report, onAction) {
 
     const actions = el("div", "action-group");
     const allowed = allowedTransitions[t.status] || new Set();
-    for (const [label, nextStatus] of [
-      ["Approve", "approved"],
-      ["Execute", "executed"],
-      ["Reject", "rejected"],
+    for (const [label, nextStatus, reqPerm] of [
+      ["Approve", "approved", "proposal:approve"],
+      ["Execute", "executed", "proposal:execute"],
+      ["Reject", "rejected", "proposal:reject"],
     ]) {
       const btn = el("button", "btn btn-secondary btn-sm", label);
       btn.type = "button";
-      btn.disabled = !allowed.has(nextStatus);
+      btn.disabled = !allowed.has(nextStatus) || !permissions.has(reqPerm);
       btn.setAttribute("aria-label", `${label} transfer proposal ${t.proposal_id}`);
       btn.addEventListener("click", () => onAction(t.proposal_id, nextStatus));
       actions.append(btn);
@@ -314,6 +314,30 @@ export function renderProcurement(tbody, report) {
       el("td", "", `$${p.estimated_cost_usd.toFixed(2)}`),
       urgCell,
       el("td", "", p.rationale),
+    );
+    tbody.append(tr);
+  }
+}
+
+export function renderAuditLog(tbody, entries) {
+  tbody.replaceChildren();
+  if (!entries.length) {
+    const tr = el("tr");
+    const td = el("td", "", "No proposal audit events recorded yet.");
+    td.colSpan = 6;
+    tr.append(td);
+    tbody.append(tr);
+    return;
+  }
+  for (const entry of entries.slice().reverse()) {
+    const tr = el("tr");
+    tr.append(
+      el("td", "", entry.timestamp || ""),
+      el("td", "", entry.request_id || "—"),
+      el("td", "", `${entry.operator_id} (${entry.role})`),
+      el("td", "", entry.proposal_id || "*"),
+      el("td", "", `${entry.from_status} → ${entry.to_status}`),
+      el("td", "", entry.scenario_key || "*"),
     );
     tbody.append(tr);
   }

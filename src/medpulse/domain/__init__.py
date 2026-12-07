@@ -1,14 +1,14 @@
-"""Domain models and enumerations for MedChain AI."""
+"""Domain models and enumerations for MedPulse AI."""
 
 from __future__ import annotations
 
-from medchain.domain.enums import (
+from medpulse.domain.enums import (
     ExpiryMitigationAction,
     ProposalStatus,
     RiskSeverity,
     StorageRequirement,
 )
-from medchain.domain.models import (
+from medpulse.domain.models import (
     ConsumptionRecord,
     DecisionInsight,
     ExpiryRisk,

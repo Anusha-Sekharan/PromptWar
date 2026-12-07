@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC_ROOT = ROOT / "src"
 TESTS_ROOT = ROOT / "tests"
-WEB_ROOT = SRC_ROOT / "medchain" / "web"
+WEB_ROOT = SRC_ROOT / "medpulse" / "web"
 
 
 def _srgb_luminance(hex_color: str) -> float:

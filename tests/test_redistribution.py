@@ -5,8 +5,8 @@ from __future__ import annotations
 import unittest
 from datetime import date, timedelta
 
-from medchain.config import SupplyChainConfig
-from medchain.domain import (
+from medpulse.config import SupplyChainConfig
+from medpulse.domain import (
     ConsumptionRecord,
     Facility,
     InventoryBatch,
@@ -14,7 +14,7 @@ from medchain.domain import (
     StorageRequirement,
     SupplyScenario,
 )
-from medchain.engine.pipeline import analyze_supply_network
+from medpulse.engine.pipeline import analyze_supply_network
 
 
 class RedistributionTests(unittest.TestCase):

@@ -1,4 +1,4 @@
-name: MedChain AI CI
+name: MedPulse AI CI
 
 on:
   push:
@@ -44,9 +44,9 @@ jobs:
       - name: Run full test suite with coverage gate
         env:
           PYTHONPATH: src
-        run: pytest --cov=src/medchain --cov-report=term-missing --cov-fail-under=90
+        run: pytest --cov=src/medpulse --cov-report=term-missing --cov-fail-under=90
 
       - name: Verify CLI scenario execution
         env:
           PYTHONPATH: src
-        run: python -m medchain --cli --scenario challenge_baseline
+        run: python -m medpulse --cli --scenario challenge_baseline

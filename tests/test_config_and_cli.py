@@ -7,8 +7,8 @@ import io
 import json
 import unittest
 
-from medchain.__main__ import main
-from medchain.config import SupplyChainConfig
+from medpulse.__main__ import main
+from medpulse.config import SupplyChainConfig
 
 
 class ConfigAndCliTests(unittest.TestCase):
@@ -38,6 +38,17 @@ class ConfigAndCliTests(unittest.TestCase):
             bad_code = main(["--cli", "--scenario", "does_not_exist"])
         self.assertEqual(bad_code, 1)
         self.assertIn("Unknown scenario", stderr.getvalue())
+
+    def test_cli_text_report_outputs_all_intelligence_sections(self) -> None:
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = main(["--cli", "--scenario", "challenge_baseline"])
+        self.assertEqual(code, 0)
+        text = stdout.getvalue()
+        self.assertIn("Predictive Stockout Alerts", text)
+        self.assertIn("Smart Redistribution Proposals", text)
+        self.assertIn("Procurement Recommendations", text)
+        self.assertIn("AI Decision Intelligence", text)
 
 
 if __name__ == "__main__":

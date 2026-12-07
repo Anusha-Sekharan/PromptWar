@@ -5,9 +5,9 @@ from __future__ import annotations
 import unittest
 from datetime import date, timedelta
 
-from medchain.config import SupplyChainConfig
-from medchain.domain import ConsumptionRecord, InventoryBatch, RiskSeverity
-from medchain.engine.forecasting import compute_ewma_and_trend, predict_stockouts
+from medpulse.config import SupplyChainConfig
+from medpulse.domain import ConsumptionRecord, InventoryBatch, RiskSeverity
+from medpulse.engine.forecasting import compute_ewma_and_trend, predict_stockouts
 
 
 class ForecastingTests(unittest.TestCase):

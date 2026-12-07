@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import unittest
 
-from medchain.config import SupplyChainConfig
-from medchain.domain import (
+from medpulse.config import SupplyChainConfig
+from medpulse.domain import (
     MedicineSpec,
     ProposalStatus,
     RiskSeverity,
     StockoutPrediction,
     TransferProposal,
 )
-from medchain.engine.procurement import generate_procurement_plan
+from medpulse.engine.procurement import generate_procurement_plan
 
 
 def _sample_transfer(status: ProposalStatus) -> TransferProposal:

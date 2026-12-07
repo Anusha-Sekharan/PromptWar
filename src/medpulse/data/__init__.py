@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from medchain.data.scenarios import (
+from medpulse.data.scenarios import (
     DEFAULT_REFERENCE_DATE,
     build_challenge_baseline,
     build_metro_network,

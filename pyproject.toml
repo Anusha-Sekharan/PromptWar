@@ -3,17 +3,17 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "medchain-ai"
+name = "medpulse-ai"
 version = "1.0.0"
 description = "AI-powered medicine supply intelligence platform for predictive stockout detection, expiry mitigation, smart redistribution, and procurement planning."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "MedChain AI Contributors" }]
+authors = [{ name = "MedPulse AI Contributors" }]
 keywords = ["healthcare", "supply-chain", "predictive-analytics", "medicine-inventory", "redistribution"]
 
 [project.scripts]
-medchain = "medchain.__main__:main"
+medpulse = "medpulse.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

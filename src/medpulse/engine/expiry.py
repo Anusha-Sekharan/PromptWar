@@ -11,8 +11,8 @@ import math
 from collections import defaultdict
 from datetime import date
 
-from medchain.config import SupplyChainConfig
-from medchain.domain import (
+from medpulse.config import SupplyChainConfig
+from medpulse.domain import (
     ExpiryMitigationAction,
     ExpiryRisk,
     InventoryBatch,

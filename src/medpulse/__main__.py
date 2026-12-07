@@ -1,4 +1,4 @@
-"""CLI and web server entry point for MedChain AI."""
+"""CLI and web server entry point for MedPulse AI."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ import json
 import os
 import sys
 
-from medchain.api.server import create_server
-from medchain.config import SupplyChainConfig
-from medchain.data import get_scenario, list_scenarios
-from medchain.engine import analyze_supply_network
+from medpulse.api.server import create_server
+from medpulse.config import SupplyChainConfig
+from medpulse.data import get_scenario, list_scenarios
+from medpulse.engine import analyze_supply_network
 
 
 def _print_cli_report(scenario_id: str, config: SupplyChainConfig, as_json: bool) -> int:
@@ -26,7 +26,7 @@ def _print_cli_report(scenario_id: str, config: SupplyChainConfig, as_json: bool
         print(json.dumps(report.to_dict(), indent=2))
         return 0
 
-    print(f"=== MedChain AI Supply Intelligence Report: {scenario.name} ===")
+    print(f"=== MedPulse AI Supply Intelligence Report: {scenario.name} ===")
     print(report.executive_briefing)
     print("\n[1] Predictive Stockout Alerts:")
     for pred in report.stockout_predictions:
@@ -64,9 +64,7 @@ def _print_cli_report(scenario_id: str, config: SupplyChainConfig, as_json: bool
     print("\n[5] AI Decision Intelligence:")
     for ins in report.decision_insights[:5]:
         print(
-            f"  * {ins.title}\n"
-            f"    Why: {ins.why_it_occurs}\n"
-            f"    Action: {ins.recommended_action}"
+            f"  * {ins.title}\n    Why: {ins.why_it_occurs}\n    Action: {ins.recommended_action}"
         )
 
     return 0
@@ -75,8 +73,8 @@ def _print_cli_report(scenario_id: str, config: SupplyChainConfig, as_json: bool
 def main(argv: list[str] | None = None) -> int:
     """Launch either the accessible CLI intelligence report or the web dashboard."""
     parser = argparse.ArgumentParser(
-        prog="medchain",
-        description="MedChain AI: Predictive Medicine Supply Intelligence Platform",
+        prog="medpulse",
+        description="MedPulse AI: Predictive Medicine Supply Intelligence Platform",
     )
     parser.add_argument(
         "--cli",
@@ -101,13 +99,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--host",
-        default=os.environ.get("MEDCHAIN_HOST", "127.0.0.1"),
+        default=os.environ.get("MEDPULSE_HOST", "127.0.0.1"),
         help="HTTP bind host (default: 127.0.0.1).",
     )
     parser.add_argument(
         "--port",
         type=int,
-        default=int(os.environ.get("MEDCHAIN_PORT", "8000")),
+        default=int(os.environ.get("MEDPULSE_PORT", "8000")),
         help="HTTP bind port (default: 8000).",
     )
     args = parser.parse_args(argv)
@@ -117,11 +115,15 @@ def main(argv: list[str] | None = None) -> int:
         return _print_cli_report(args.scenario, config, args.json)
 
     server = create_server(host=args.host, port=args.port)
-    print(f"MedChain AI dashboard listening at http://{args.host}:{args.port}")
+    print(f"MedPulse AI dashboard listening at http://{args.host}:{args.port}")
+    if server.dev_credentials:
+        print("Ephemeral development operator credentials (disabled in MEDPULSE_ENV=production):")
+        for op_id, (role, secret_val) in server.dev_credentials.items():
+            print(f"  - {op_id:<12} ({role.value:<21}) password: {secret_val}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nShutting down MedChain AI server.")
+        print("\nShutting down MedPulse AI server.")
     finally:
         server.server_close()
     return 0
